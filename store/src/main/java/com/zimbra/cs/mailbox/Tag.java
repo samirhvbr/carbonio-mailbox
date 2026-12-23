@@ -16,7 +16,6 @@ import com.google.common.collect.Sets;
 import com.zimbra.common.mailbox.Color;
 import com.zimbra.common.mailbox.ZimbraTag;
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.db.DbMailItem;
@@ -24,11 +23,12 @@ import com.zimbra.cs.db.DbTag;
 import com.zimbra.cs.mailbox.MailServiceException.NoSuchItemException;
 import com.zimbra.cs.session.PendingModifications.Change;
 import com.zimbra.soap.mail.type.RetentionPolicy;
+import org.apache.commons.lang3.ArrayUtils;
 
 /**
  * @since Jul 12, 2004
  */
-public class Tag extends MailItem implements ZimbraTag {
+public sealed class Tag extends MailItem implements ZimbraTag permits Flag {
     public static class NormalizedTags {
         private static final String[] NO_TAGS = new String[0];
 
@@ -45,19 +45,19 @@ public class Tag extends MailItem implements ZimbraTag {
         NormalizedTags(Mailbox mbox, String[] tagsFromClient, boolean create, boolean imapVisible) throws ServiceException {
             assert mbox.isTransactionActive() : "cannot instantiate NormalizedTags outside of a transaction";
 
-            if (ArrayUtil.isEmpty(tagsFromClient)) {
+            if (ArrayUtils.isEmpty(tagsFromClient)) {
                 this.tags = NO_TAGS;
             } else {
                 Set<Tag> tlist = Sets.newLinkedHashSet();
                 for (String tag : tagsFromClient) {
                     try {
-                        tlist.add(mbox.getTagByName(tag));
+                        tlist.add(new MailboxTags(mbox).getTagByName(tag));
                         continue;
                     } catch (NoSuchItemException nsie) { }
 
                     if (create) {
                         try {
-                            Tag newTag = mbox.createTagInternal(Mailbox.ID_AUTO_INCREMENT, tag, new Color(DEFAULT_COLOR), false);
+                            Tag newTag = new MailboxTags(mbox).createTagInternal(Mailbox.ID_AUTO_INCREMENT, tag, new Color(DEFAULT_COLOR), false);
                             if (imapVisible) {
                                 newTag.setIsImapVisible(true);
                             }
@@ -213,7 +213,7 @@ public class Tag extends MailItem implements ZimbraTag {
         String name = validateItemName(requestedName);
         try {
             // if we can successfully get a tag with that name, we've got a naming conflict
-            mbox.getTagByName(name);
+            new MailboxTags(mbox).getTagByName(name);
             throw MailServiceException.ALREADY_EXISTS(name);
         } catch (MailServiceException.NoSuchItemException nsie) {}
 
@@ -242,7 +242,7 @@ public class Tag extends MailItem implements ZimbraTag {
         String name = validateItemName(requestedName);
         try {
             // if we can successfully get a tag with that name, we've got a naming conflict
-            mbox.getTagByName(name);
+            new MailboxTags(mbox).getTagByName(name);
             throw MailServiceException.ALREADY_EXISTS(name);
         } catch (MailServiceException.NoSuchItemException nsie) {}
 
@@ -278,9 +278,9 @@ public class Tag extends MailItem implements ZimbraTag {
         // then implicitly decrement the unread count for its conversation, folder
         // and tags.
         List<Integer> targets = new ArrayList<>();
-        int delta = unread ? 1 : -1;
+        int delta = -1;
         for (UnderlyingData data : DbTag.getUnreadMessages(this)) {
-            Message msg = mMailbox.getMessage(data);
+            Message msg = new MailboxMail(mMailbox).getMessage(data);
             if (msg.checkChangeID() || !msg.canAccess(ACL.RIGHT_WRITE)) {
                 msg.updateUnread(delta, msg.isTagged(Flag.FlagInfo.DELETED) ? delta : 0);
                 msg.metadataChanged();

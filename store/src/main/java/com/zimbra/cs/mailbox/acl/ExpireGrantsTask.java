@@ -16,6 +16,7 @@ import com.zimbra.cs.mailbox.ACL;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.ScheduledTask;
 import com.zimbra.cs.mailbox.ScheduledTaskManager;
@@ -98,7 +99,7 @@ public class ExpireGrantsTask extends ScheduledTask {
                         sendGrantExpiryNotification(zMbox, itemId, address);
                     }
                 } finally {
-                    mbox.revokeAccess(null, true, itemId, granteeId);
+                    new MailboxFolders(mbox).revokeAccess(null, true, itemId, granteeId);
                 }
             }
         }
@@ -131,7 +132,7 @@ public class ExpireGrantsTask extends ScheduledTask {
     }
 
     private static ZMailbox getZMailbox(Mailbox mbox) throws ServiceException {
-        Account account = mbox.getAccount();
+        Account account = Provisioning.getInstance().getAccountByMailbox(mbox);
         ZMailbox.Options options = new ZMailbox.Options();
         options.setNoSession(true);
         options.setAuthToken(AuthProvider.getAuthToken(account).toZAuthToken());

@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.dav.service;
 
+import com.zimbra.cs.account.auth.AuthContext.Protocol;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -37,10 +38,10 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.net.HttpHeaders;
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxFolders;
 import com.zimbra.common.account.Key;
 import com.zimbra.common.account.Key.AccountBy;
 import com.zimbra.common.httpclient.HttpClientUtil;
-import com.zimbra.common.mime.MimeConstants;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.W3cDomUtil;
 import com.zimbra.common.soap.XmlParseException;
@@ -80,6 +81,7 @@ import com.zimbra.cs.dav.service.method.Unlock;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.calendar.cache.AccountCtags;
@@ -130,6 +132,18 @@ public class DavServlet extends ZimbraServlet {
     private static final Set<String> IGNORABLE_PROXY_RESPONSE_HEADERS = ImmutableSet.of(
         DavProtocol.HEADER_DATE,
         DavProtocol.HEADER_CONTENT_LENGTH);
+
+    private static AuthResult basicAuthRequest(HttpServletRequest req, HttpServletResponse resp,
+                                           ZimbraServlet servlet)
+    throws IOException, ServiceException {
+        if (!AuthProvider.allowBasicAuth(req, servlet)) {
+            return new AuthResult(null, false);
+        }
+        boolean isDav = (servlet instanceof DavServlet);
+        Account acct = AuthUtil.basicAuthRequest(req, resp, true, Protocol.http_dav);
+        return new AuthResult(acct, (acct == null));
+    }
+
     @Override
     public void init() throws ServletException {
         super.init();
@@ -333,7 +347,7 @@ public class DavServlet extends ZimbraServlet {
             if (at != null && (rtype == RequestType.both || rtype == RequestType.authtoken)) {
                 authUser = Provisioning.getInstance().get(AccountBy.id, at.getAccountId());
             } else if (at == null && (rtype == RequestType.both || rtype == RequestType.password)) {
-                AuthUtil.AuthResult result = AuthUtil.basicAuthRequest(req, resp, true, this);
+                AuthResult result = basicAuthRequest(req, resp, this);
                 if (result.sendErrorCalled) {
                     logResponseInfo(resp);
                     return;
@@ -663,7 +677,7 @@ public class DavServlet extends ZimbraServlet {
                 return false;
             }
             Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(account);
-            Pair<Folder, String> match = mbox.getFolderByPathLongestMatch(ctxt.getOperationContext(), Mailbox.ID_FOLDER_USER_ROOT, requestPath);
+            Pair<Folder, String> match = new MailboxFolders(mbox).getFolderByPathLongestMatch(ctxt.getOperationContext(), Mailbox.ID_FOLDER_USER_ROOT, requestPath);
             Folder targetFolder = match.getFirst();
             if (!(targetFolder instanceof Mountpoint)) {
                 return false;
@@ -714,7 +728,7 @@ public class DavServlet extends ZimbraServlet {
         zoptions.setTargetAccount(target.getAccountId());
         zoptions.setTargetAccountBy(Key.AccountBy.id);
         ZMailbox zmbx = ZMailbox.getMailbox(zoptions);
-        ZFolder f = zmbx.getFolderById("" + target);
+        ZFolder f = new ZMailboxFolders(zmbx).getFolderById("" + target);
         if (f == null) {
             return false;
         }
@@ -834,5 +848,14 @@ public class DavServlet extends ZimbraServlet {
         }
 
         return true;
+    }
+
+    public static final class AuthResult {
+        public final boolean sendErrorCalled;
+        public final Account authorizedAccount;
+        public AuthResult(Account authAcct, boolean calledSendError) {
+            sendErrorCalled = calledSendError;
+            authorizedAccount = authAcct;
+        }
     }
 }

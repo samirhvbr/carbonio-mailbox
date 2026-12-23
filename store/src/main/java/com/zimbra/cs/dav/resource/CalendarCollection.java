@@ -32,15 +32,17 @@ import com.zimbra.cs.dav.service.method.Delete;
 import com.zimbra.cs.dav.service.method.Get;
 import com.zimbra.cs.fb.FreeBusy;
 import com.zimbra.cs.fb.FreeBusyQuery;
+import com.zimbra.cs.mailbox.Appointment;
+import com.zimbra.cs.mailbox.Appointment.CalendarMetadata;
+import com.zimbra.cs.mailbox.Appointment.ReplyInfo;
 import com.zimbra.cs.mailbox.BadOrganizerException;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.ReplyInfo;
 import com.zimbra.cs.mailbox.DavNames;
 import com.zimbra.cs.mailbox.DavNames.DavName;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.calendar.IcalXmlStrMap;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -225,13 +227,13 @@ public class CalendarCollection extends Collection {
     if (!needCalendarData(ctxt)) {
       ZimbraLog.dav.debug("METADATA only");
       mMetadataOnly = true;
-      for (CalendarItem.CalendarMetadata item : mbox.getCalendarItemMetadata(getId(), start, end)) {
+      for (CalendarMetadata item : new MailboxCalendar(mbox).getCalendarItemMetadata(getId(), start, end)) {
         appts.put(
             item.uid, new CalendarObject.LightWeightCalendarObject(getUri(), getOwner(), item));
       }
     } else {
-      for (CalendarItem calItem :
-          mbox.getCalendarItemsForRange(ctxt.getOperationContext(), start, end, getId(), null))
+      for (Appointment calItem :
+          new MailboxCalendar(mbox).getCalendarItemsForRange(ctxt.getOperationContext(), start, end, getId(), null))
         appts.put(calItem.getUid(), new CalendarObject.LocalCalendarObject(ctxt, calItem));
     }
     return appts;
@@ -244,11 +246,11 @@ public class CalendarCollection extends Collection {
 
     ArrayList<DavResource> appts = new ArrayList<>();
     ctxt.setCollectionPath(getUri());
-    Map<String, CalendarItem> calItems =
-        mbox.getCalendarItemsByUid(
+    Map<String, Appointment> calItems =
+        new MailboxCalendar(mbox).getCalendarItemsByUid(
             ctxt.getOperationContext(), new ArrayList<>(uidmap.keySet()));
     for (String uid : calItems.keySet()) {
-      CalendarItem calItem = calItems.get(uid);
+      Appointment calItem = calItems.get(uid);
       if (calItem == null) appts.add(new DavResource.InvalidResource(uidmap.get(uid), getOwner()));
       else appts.add(new CalendarObject.LocalCalendarObject(ctxt, calItem));
     }
@@ -476,7 +478,7 @@ public class CalendarCollection extends Collection {
 
       String uid = findEventUid(invites);
       Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(account);
-      CalendarItem origCalItem = null;
+      Appointment origCalItem = null;
       // Is the basename of the path client assigned rather than following the standard pattern?
       Integer itemId = null;
       if (acceptableClientChosenBasename) {
@@ -486,18 +488,18 @@ public class CalendarCollection extends Collection {
         try {
           MailItem mailItem =
               mbox.getItemById(ctxt.getOperationContext(), itemId, MailItem.Type.UNKNOWN);
-          if (mailItem instanceof CalendarItem) {
-            origCalItem = (CalendarItem) mailItem;
+          if (mailItem instanceof Appointment) {
+            origCalItem = (Appointment) mailItem;
           }
         } catch (ServiceException se) {
         }
       }
       if (origCalItem == null) {
         if (uid.equals(name)) {
-          origCalItem = mbox.getCalendarItemByUid(ctxt.getOperationContext(), name);
+          origCalItem = new MailboxCalendar(mbox).getCalendarItemByUid(ctxt.getOperationContext(), name);
         } else {
           /* the basename of the path doesn't fit our preferred naming convention. */
-          origCalItem = mbox.getCalendarItemByUid(ctxt.getOperationContext(), uid);
+          origCalItem = new MailboxCalendar(mbox).getCalendarItemByUid(ctxt.getOperationContext(), uid);
           String redirectUrl = null;
           if (origCalItem != null) {
             if (this.mId != origCalItem.getFolderId()) {
@@ -632,7 +634,7 @@ public class CalendarCollection extends Collection {
           }
         }
       }
-      CalendarItem newCalItem = null;
+      Appointment newCalItem = null;
       AutoScheduler autoScheduler =
           AutoScheduler.getAutoScheduler(
               mbox,
@@ -647,7 +649,7 @@ public class CalendarCollection extends Collection {
               ctxt);
       if (autoScheduler == null) {
         newCalItem =
-            mbox.setCalendarItem(
+            new MailboxCalendar(mbox).setCalendarItem(
                 ctxt.getOperationContext(),
                 mId,
                 flags,
@@ -655,7 +657,7 @@ public class CalendarCollection extends Collection {
                 scidDefault,
                 scidExceptions,
                 replies,
-                CalendarItem.NEXT_ALARM_KEEP_CURRENT);
+                Appointment.NEXT_ALARM_KEEP_CURRENT);
       } else {
         // Note: This also sets the calendar item
         newCalItem = autoScheduler.doSchedulingActions();
@@ -690,7 +692,7 @@ public class CalendarCollection extends Collection {
     }
   }
 
-  private String hrefForCalendarItem(CalendarItem calItem, String user, String uid)
+  private String hrefForCalendarItem(Appointment calItem, String user, String uid)
       throws DavException, ServiceException {
     String preexistingHref = null;
     DavName davName = null;
@@ -747,14 +749,17 @@ public class CalendarCollection extends Collection {
   public String getFreeBusyReport(DavContext ctxt, TimeRange range)
       throws ServiceException, DavException {
     Mailbox mbox = getCalendarMailbox(ctxt);
+    final Account accountByMailbox = Provisioning.getInstance().getAccountByMailbox(mbox);
     FreeBusy fb =
-        mbox.getFreeBusy(
+        new MailboxCalendar(mbox).getFreeBusy(
             ctxt.getOperationContext(),
+            accountByMailbox,
             range.getStart(),
             range.getEnd(),
             FreeBusyQuery.CALENDAR_FOLDER_ALL);
+    final String organizer = ctxt.getAuthAccount().getName();
     return fb.toVCalendar(
-        FreeBusy.Method.REPLY, ctxt.getAuthAccount().getName(), mbox.getAccount().getName(), null,
+        FreeBusy.Method.REPLY, organizer, accountByMailbox.getName(), null,
         null);
   }
 }

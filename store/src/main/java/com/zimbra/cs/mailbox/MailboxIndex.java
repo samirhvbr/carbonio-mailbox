@@ -112,7 +112,7 @@ public final class MailboxIndex {
     mailbox = mbox;
     String analyzerName;
     try {
-      analyzerName = mbox.getAccount().getTextAnalyzer();
+      analyzerName = Provisioning.getInstance().getAccountByMailbox(mbox).getTextAnalyzer();
     } catch (ServiceException e) {
       analyzerName = null;
     }
@@ -281,7 +281,7 @@ public final class MailboxIndex {
   public int getBatchThreshold() {
     if (indexStore instanceof LuceneIndex) {
       try {
-        return mailbox.getAccount().getBatchedIndexingSize();
+        return Provisioning.getInstance().getAccountByMailbox(mailbox).getBatchedIndexingSize();
       } catch (ServiceException e) {
         ZimbraLog.index.warn("Failed to get %s", Provisioning.A_zimbraBatchedIndexingSize, e);
       }
@@ -626,7 +626,7 @@ public final class MailboxIndex {
     try {
       mailbox.beginTransaction("indexAllDeferredFlagItems", null);
       DbSearchConstraints.Leaf c = new DbSearchConstraints.Leaf();
-      c.tags.add(mailbox.getFlagById(Flag.ID_INDEXING_DEFERRED));
+      c.tags.add(new MailboxTags(mailbox).getFlagById(Flag.ID_INDEXING_DEFERRED));
       List<DbSearch.Result> list =
           new DbSearch(mailbox)
               .search(
@@ -650,7 +650,7 @@ public final class MailboxIndex {
                 try {
                   mailbox.beginTransaction("indexAllDeferredFlagItems", null);
                   DbSearchConstraints.Leaf c = new DbSearchConstraints.Leaf();
-                  c.tags.add(mailbox.getFlagById(Flag.ID_INDEXING_DEFERRED));
+                  c.tags.add(new MailboxTags(mailbox).getFlagById(Flag.ID_INDEXING_DEFERRED));
                   List<DbSearch.Result> list =
                       new DbSearch(mailbox)
                           .search(
@@ -663,7 +663,7 @@ public final class MailboxIndex {
 
                   List<Integer> deferredTagsToClear = new ArrayList<>();
 
-                  Flag indexingDeferredFlag = mailbox.getFlagById(Flag.ID_INDEXING_DEFERRED);
+                  Flag indexingDeferredFlag = new MailboxTags(mailbox).getFlagById(Flag.ID_INDEXING_DEFERRED);
 
                   for (DbSearch.Result sr : list) {
                     MailItem item = mailbox.getItemById(sr.getId(), sr.getType());
@@ -736,7 +736,7 @@ public final class MailboxIndex {
     int i = 0;
     for (int id : ids) {
       i++;
-      status.addProcessed(1);
+      status.addProcessed();
 
       // Fetch the item and generate the list of Lucene documents to index. Do this without holding
       // the Mailbox
@@ -747,10 +747,10 @@ public final class MailboxIndex {
       MailItem item = null;
       try {
         mailbox.beginReadTransaction("IndexItemList-Fetch", null);
-        item = mailbox.getItemById(id, MailItem.Type.UNKNOWN, false);
+        item = mailbox.getItemById(id, MailItem.Type.UNKNOWN);
       } catch (MailServiceException.NoSuchItemException e) { // fallback to dumpster
         try {
-          item = mailbox.getItemById(id, MailItem.Type.UNKNOWN, true);
+          item = mailbox.getDumpsterItemById(id, MailItem.Type.UNKNOWN);
         } catch (
             MailServiceException.NoSuchItemException again) { // The item has just been deleted.
           ZimbraLog.index.debug("deferred item no longer exist id=%d", id);
@@ -1318,8 +1318,8 @@ public final class MailboxIndex {
       total = value;
     }
 
-    void addProcessed(int delta) {
-      processed += delta;
+    void addProcessed() {
+      processed += 1;
     }
 
     void addFailed(int delta) {
@@ -1367,8 +1367,8 @@ public final class MailboxIndex {
     }
 
     @Override
-    void addProcessed(int delta) {
-      processed += delta;
+    void addProcessed() {
+      processed += 1;
       if (processed % 2000 == 0) {
         ZimbraLog.index.info("Re-index progress %d/%d", processed, total);
       }
@@ -1415,7 +1415,7 @@ public final class MailboxIndex {
     public final void run() {
       try {
         ZimbraLog.addMboxToContext(mailbox.getId());
-        ZimbraLog.addAccountNameToContext(mailbox.getAccount().getName());
+        ZimbraLog.addAccountNameToContext(Provisioning.getInstance().getAccountByMailbox(mailbox).getName());
         exec();
       } catch (OutOfMemoryError e) {
         Zimbra.halt("out of memory", e);

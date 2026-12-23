@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.service.formatter;
 
+import com.zimbra.cs.mailbox.Appointment;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,11 +27,11 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.ByteUtil;
 import com.zimbra.common.util.HttpUtil;
 import com.zimbra.common.util.Pair;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.DeliveryOptions;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -110,9 +111,9 @@ public class SyncFormatter extends Formatter {
                 handleMessagePart(context, context.target);
             } else if (context.target instanceof Message) {
                 handleMessage(context, (Message) context.target);
-            } else if (context.target instanceof CalendarItem) {
+            } else if (context.target instanceof Appointment) {
                 // Don't return private appointments/tasks if the requester is not the mailbox owner.
-                CalendarItem calItem = (CalendarItem) context.target;
+                Appointment calItem = (Appointment) context.target;
                 if (calItem.isPublic() || calItem.allowPrivateAccess(
                         context.getAuthAccount(), context.isUsingAdminPrivileges())) {
                     handleCalendarItem(context, calItem);
@@ -125,7 +126,7 @@ public class SyncFormatter extends Formatter {
         }
     }
 
-    private void handleCalendarItem(UserServletContext context, CalendarItem calItem) throws IOException, ServiceException, MessagingException {
+    private void handleCalendarItem(UserServletContext context, Appointment calItem) throws IOException, ServiceException, MessagingException {
         context.resp.setContentType(MimeConstants.CT_TEXT_PLAIN);
         if (context.itemId.hasSubpart()) {
             Pair<MimeMessage,Integer> calItemMsgData = calItem.getSubpartMessageData(context.itemId.getSubpartId());
@@ -137,20 +138,18 @@ public class SyncFormatter extends Formatter {
                 // Let's first make sure the requested invite id is valid.
                 int invId = context.itemId.getSubpartId();
                 Invite[] invs = calItem.getInvites(invId);
-                if (invs != null && invs.length > 0) {
+                if (invs.length > 0) {
                     Invite invite = invs[0];
                     MimeMessage mm = CalendarMailSender.createCalendarMessage(invite);
-                    if (mm != null) {
-                        // Go through ByteArrayInput/OutputStream to calculate the exact size in bytes.
-                        int sizeHint = mm.getSize();
-                        if (sizeHint < 0) sizeHint = 0;
-                        ByteArrayOutputStream baos = new ByteArrayOutputStream(sizeHint);
-                        mm.writeTo(baos);
-                        byte[] bytes = baos.toByteArray();
-                        addXZimbraHeaders(context, calItem, bytes.length);
-                        ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
-                        ByteUtil.copy(bais, true, context.resp.getOutputStream(), false);
-                    }
+                    // Go through ByteArrayInput/OutputStream to calculate the exact size in bytes.
+                    int sizeHint = mm.getSize();
+                    if (sizeHint < 0) sizeHint = 0;
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream(sizeHint);
+                    mm.writeTo(baos);
+                    byte[] bytes = baos.toByteArray();
+                    addXZimbraHeaders(context, calItem, bytes.length);
+                    ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
+                    ByteUtil.copy(bais, true, context.resp.getOutputStream(), false);
                 }
             }
         } else {
@@ -191,7 +190,7 @@ public class SyncFormatter extends Formatter {
         context.resp.sendError(HttpServletResponse.SC_BAD_REQUEST, "part not found");
     }
 
-    public static MimePart getMimePart(CalendarItem calItem, String part) throws IOException, MessagingException, ServiceException {
+    public static MimePart getMimePart(Appointment calItem, String part) throws IOException, MessagingException, ServiceException {
         return Mime.getMimePart(calItem.getMimeMessage(), part);
     }
 
@@ -230,7 +229,7 @@ public class SyncFormatter extends Formatter {
             Mailbox mbox = folder.getMailbox();
             ParsedMessage pm = new ParsedMessage(body, mbox.attachmentsIndexingEnabled());
             DeliveryOptions dopt = new DeliveryOptions().setFolderId(folder).setNoICal(true);
-            mbox.addMessage(context.opContext, pm, dopt, null);
+            new MailboxMail(mbox).addMessage(context.opContext, pm, dopt, null);
         } catch (ServiceException e) {
             throw new UserServletException(HttpServletResponse.SC_BAD_REQUEST, "error parsing message");
         }

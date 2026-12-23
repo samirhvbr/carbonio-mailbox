@@ -5,25 +5,22 @@
 
 package com.zimbra.cs.db;
 
+import com.zextras.mailbox.mail.ConversationRepository;
+import com.zextras.db.DbError;
 import com.google.common.base.Strings;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Multimaps;
 import com.google.common.collect.SetMultimap;
-import com.google.common.collect.Sets;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.common.util.Constants;
-import com.zimbra.common.util.ListUtil;
 import com.zimbra.common.util.Pair;
 import com.zimbra.common.util.StringUtil;
-import com.zimbra.common.util.UUIDUtil;
 import com.zimbra.common.util.ZimbraLog;
+import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.db.DbPool.DbConnection;
 import com.zimbra.cs.imap.ImapMessage;
 import com.zimbra.cs.index.SortBy;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.Conversation;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.Flag.FlagInfo;
@@ -45,29 +42,12 @@ import com.zimbra.cs.store.MailboxBlob;
 import com.zimbra.cs.store.StoreManager;
 import com.zimbra.cs.util.SpoolingCache;
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.sql.Types;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Date;
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.GregorianCalendar;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.SortedSet;
-import java.util.TreeSet;
+import java.util.*;
 import java.util.stream.Collectors;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.EncoderException;
@@ -79,6 +59,8 @@ import org.apache.commons.codec.net.BCodec;
  * @since Aug 13, 2004
  */
 public class DbMailItem {
+
+  private static final ConversationRepository CONVERSATION_REPOSITORY = new DbConversation();
   public static final String TABLE_MAIL_ITEM = "mail_item";
   public static final String TABLE_MAIL_ITEM_DUMPSTER = "mail_item_dumpster";
   public static final String TABLE_REVISION = "revision";
@@ -95,13 +77,12 @@ public class DbMailItem {
   public static final int MAX_MEDIUMTEXT_LENGTH = 16777216;
 
   public static final String IN_THIS_MAILBOX_AND =
-      DebugConfig.disableMailboxGroups ? "" : "mailbox_id = ? AND ";
-  public static final String MAILBOX_ID = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
-  public static final String MAILBOX_ID_VALUE = DebugConfig.disableMailboxGroups ? "" : "?, ";
+      "mailbox_id = ? AND ";
+  public static final String MAILBOX_ID = "mailbox_id, ";
+  public static final String MAILBOX_ID_VALUE = "?, ";
 
   static final int RESULTS_STREAMING_MIN_ROWS = 10000;
 
-  static final int CI_DUMPSTER_FOLDER_ID = 2;
 
   public static final int setMailboxId(PreparedStatement stmt, Mailbox mbox, int pos)
       throws SQLException {
@@ -110,11 +91,8 @@ public class DbMailItem {
 
   public static final int setMailboxId(PreparedStatement stmt, int mboxId, int pos)
       throws SQLException {
-    int nextPos = pos;
-    if (!DebugConfig.disableMailboxGroups) {
-      stmt.setInt(nextPos++, mboxId);
-    }
-    return nextPos;
+    stmt.setInt(pos, mboxId);
+    return pos + 1;
   }
 
   public void create(UnderlyingData data) throws ServiceException {
@@ -123,7 +101,6 @@ public class DbMailItem {
     }
     assert mailbox.isNewItemIdValid(data.id)
         : "[bug 46549] illegal id for mail item"; // temporarily for bug 46549
-    checkNamingConstraint(mailbox, data.folderId, data.name, data.id);
 
     DbConnection conn = mailbox.getOperationConnection();
     PreparedStatement stmt = null;
@@ -168,7 +145,6 @@ public class DbMailItem {
       stmt.setString(pos++, data.getBlobDigest());
       switch (type) {
         case MESSAGE:
-        case CHAT:
         case FOLDER:
           stmt.setInt(pos++, data.unreadCount);
           break;
@@ -200,51 +176,12 @@ public class DbMailItem {
       DbTag.storeTagReferences(mailbox, data.id, type, data.getTags());
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(data.id, e);
       } else {
         throw ServiceException.FAILURE("Failed to create id=" + data.id + ",type=" + data.type, e);
       }
     } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  private static void checkNamingConstraint(
-      Mailbox mbox, int folderId, String name, int modifiedItemId) throws ServiceException {
-    if (name == null || name.equals("")) {
-      return;
-    }
-    if (Db.supports(Db.Capability.UNIQUE_NAME_INDEX)
-        && !Db.supports(Db.Capability.CASE_SENSITIVE_COMPARISON)) {
-      return;
-    }
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT COUNT(*) FROM "
-                  + getMailItemTableName(mbox)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "folder_id = ? AND id <> ? AND "
-                  + Db.equalsSTRING("name"));
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, folderId);
-      stmt.setInt(pos++, modifiedItemId);
-      stmt.setString(pos++, StringUtil.trimTrailingSpaces(name));
-      rs = stmt.executeQuery();
-      if (!rs.next() || rs.getInt(1) > 0) {
-        throw MailServiceException.ALREADY_EXISTS(name);
-      }
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("checking for naming conflicts", e);
-    } finally {
-      DbPool.closeResults(rs);
       DbPool.closeStatement(stmt);
     }
   }
@@ -266,20 +203,18 @@ public class DbMailItem {
       throw ServiceException.FAILURE("invalid data for DB item copy", null);
     }
 
-    checkNamingConstraint(mbox, folder.getId(), item.getName(), id);
 
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
       String srcTable = getMailItemTableName(mbox, fromDumpster);
       String destTable = getMailItemTableName(mbox);
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
       stmt =
           conn.prepareStatement(
               "INSERT INTO "
                   + destTable
                   + "("
-                  + mailbox_id
+                  + MAILBOX_ID
                   + " id, type, parent_id, folder_id, prev_folders, index_id, imap_id, date, size,"
                   + " locator, blob_digest, unread, flags, tag_names, sender, subject, name,"
                   + " metadata, mod_metadata, change_date, mod_content, uuid) SELECT "
@@ -326,7 +261,7 @@ public class DbMailItem {
       DbTag.storeTagReferences(mbox, id, item.getType(), item.getTags());
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(id, e);
       } else {
         throw ServiceException.FAILURE("copying " + item.getType() + ": " + item.getId(), e);
@@ -335,52 +270,6 @@ public class DbMailItem {
       DbPool.closeStatement(stmt);
     }
     return prevFolders;
-  }
-
-  public static void copyCalendarItem(CalendarItem calItem, int newId, boolean fromDumpster)
-      throws ServiceException {
-    Mailbox mbox = calItem.getMailbox();
-    if (newId <= 0) {
-      throw ServiceException.FAILURE("invalid data for DB item copy", null);
-    }
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
-      stmt =
-          conn.prepareStatement(
-              "INSERT INTO "
-                  + getCalendarItemTableName(mbox)
-                  + "("
-                  + mailbox_id
-                  + " uid, item_id, start_time, end_time) "
-                  + "SELECT "
-                  + MAILBOX_ID_VALUE
-                  + " uid, ?, start_time, end_time FROM "
-                  + getCalendarItemTableName(mbox, fromDumpster)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "item_id = ?");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, newId);
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, calItem.getId());
-      int num = stmt.executeUpdate();
-      if (num != 1) {
-        throw ServiceException.FAILURE("failed to create object", null);
-      }
-    } catch (SQLException e) {
-      // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
-        throw MailServiceException.ALREADY_EXISTS(newId, e);
-      } else {
-        throw ServiceException.FAILURE("copying " + calItem.getType() + ": " + calItem.getId(), e);
-      }
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
   }
 
   public static void copyRevision(
@@ -393,13 +282,12 @@ public class DbMailItem {
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
       stmt =
           conn.prepareStatement(
               "INSERT INTO "
                   + getRevisionTableName(mbox)
                   + "("
-                  + mailbox_id
+                  + MAILBOX_ID
                   + " item_id, version, date, size, locator, blob_digest, name, metadata,"
                   + " mod_metadata, change_date, mod_content) "
                   + "SELECT "
@@ -424,7 +312,7 @@ public class DbMailItem {
       }
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(newId, e);
       } else {
         throw ServiceException.FAILURE(
@@ -447,36 +335,27 @@ public class DbMailItem {
     if (data == null || data.id <= 0 || data.folderId <= 0 || data.parentId == 0) {
       throw ServiceException.FAILURE("invalid data for DB item i-copy", null);
     }
-    checkNamingConstraint(mbox, data.folderId, source.getName(), data.id);
 
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
       String table = getMailItemTableName(mbox);
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
       String flags;
       if (!shared) {
         flags = "flags";
-      } else if (Db.supports(Db.Capability.BITWISE_OPERATIONS)) {
-        flags = "flags | " + Flag.BITMASK_COPIED;
       } else {
-        flags =
-            "CASE WHEN "
-                + Db.getInstance().bitAND("flags", String.valueOf(Flag.BITMASK_COPIED))
-                + " <> 0 THEN flags ELSE flags + "
-                + Flag.BITMASK_COPIED
-                + " END";
+        flags = "flags | " + Flag.BITMASK_COPIED;
       }
       stmt =
           conn.prepareStatement(
               "INSERT INTO "
                   + table
                   + "("
-                  + mailbox_id
+                  + MAILBOX_ID
                   + " id, type, parent_id, folder_id, prev_folders, index_id, imap_id, date, size,"
                   + " locator, blob_digest, unread, flags, tag_names, sender, subject, name,"
                   + " metadata, mod_metadata, change_date, mod_content) SELECT "
-                  + mailbox_id
+                  + MAILBOX_ID
                   + " ?, type, parent_id, ?, ?, ?, ?, date, size, ?, blob_digest,"
                   + " unread, "
                   + flags
@@ -531,7 +410,7 @@ public class DbMailItem {
       }
 
       if (source instanceof Message && source.getParentId() <= 0) {
-        changeOpenTargets(source, data.id);
+        CONVERSATION_REPOSITORY.changeOpenTargets(source.getMailbox(), source.getId(), data.id);
       }
 
       MailItem.Type type = MailItem.Type.of(data.type);
@@ -544,7 +423,7 @@ public class DbMailItem {
       DbTag.storeTagReferences(mbox, data.id, type, data.getTags());
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(data.id, e);
       } else {
         throw ServiceException.FAILURE("i-copying " + source.getType() + ": " + source.getId(), e);
@@ -562,19 +441,18 @@ public class DbMailItem {
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
-      String command = Db.supports(Db.Capability.REPLACE_INTO) ? "REPLACE" : "INSERT";
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
+      String command = "REPLACE";
       stmt =
           conn.prepareStatement(
               command
                   + " INTO "
                   + getRevisionTableName(mbox)
                   + "("
-                  + mailbox_id
+                  + MAILBOX_ID
                   + "item_id, version, date, size, locator, blob_digest,"
                   + " name, metadata, mod_metadata, change_date, mod_content) "
                   + "SELECT "
-                  + mailbox_id
+                  + MAILBOX_ID
                   + "id, ?, date, size, locator, blob_digest,"
                   + " name, metadata, mod_metadata, change_date, mod_content"
                   + " FROM "
@@ -589,7 +467,7 @@ public class DbMailItem {
       stmt.executeUpdate();
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(item.getId(), e);
       } else {
         throw ServiceException.FAILURE(
@@ -631,37 +509,11 @@ public class DbMailItem {
     }
   }
 
-  public static void changeType(MailItem item, byte type) throws ServiceException {
-    Mailbox mbox = item.getMailbox();
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "UPDATE "
-                  + getMailItemTableName(item)
-                  + " SET type = ? WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "id = ?");
-      int pos = 1;
-      stmt.setInt(pos++, type);
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, item.getId());
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("writing new type for item " + item.getId(), e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
   public static void setFolder(MailItem item, Folder folder) throws ServiceException {
     Mailbox mbox = item.getMailbox();
     if (mbox != folder.getMailbox()) {
       throw MailServiceException.WRONG_MAILBOX();
     }
-    checkNamingConstraint(mbox, folder.getId(), item.getName(), item.getId());
 
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
@@ -728,7 +580,7 @@ public class DbMailItem {
       stmt.executeUpdate();
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(item.getName(), e);
       } else {
         throw ServiceException.FAILURE("writing new folder data for item " + item.getId(), e);
@@ -745,7 +597,7 @@ public class DbMailItem {
     String prevFolders = item.getPrevFolders();
     if (!StringUtil.isNullOrEmpty(prevFolders)) {
       String[] modseq2FolderId = prevFolders.split(";");
-      int maxCount = mbox.getAccount().getServer().getPrevFoldersToTrackMax();
+      int maxCount = Provisioning.getInstance().getAccountByMailbox(mbox).getServer().getPrevFoldersToTrackMax();
       if (modseq2FolderId.length < maxCount) {
         prevFolders += ";" + modseq + ":" + item.getFolderId();
       } else {
@@ -769,31 +621,6 @@ public class DbMailItem {
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
-      // commented out because at present messages cannot have names (and thus can't have naming
-      // conflicts)
-      //            if (!Db.supports(Db.Capability.UNIQUE_NAME_INDEX) ||
-      // Db.supports(Db.Capability.CASE_SENSITIVE_COMPARISON)) {
-      //                stmt = conn.prepareStatement("SELECT mi.name" +
-      //                        " FROM " + getMailItemTableName(mbox, "mi") + ", " +
-      // getMailItemTableName(mbox, "m2") +
-      //                        " WHERE mi.id IN " + DbUtil.suitableNumberOfVariables(itemIDs) +
-      //                        " AND mi.name IS NOT NULL and m2.name IS NOT NULL" +
-      //                        " AND m2.folder_id = ? AND mi.id <> m2.id" +
-      //                        " AND " + (Db.supports(Db.Capability.CASE_SENSITIVE_COMPARISON) ?
-      // "UPPER(mi.name) = UPPER(m2.name)" : "mi.name = m2.name") +
-      //                        " AND mi.mailbox_id = ? AND m2.mailbox_id = ?");
-      //                int pos = 1;
-      //                for (Message msg : msgs)
-      //                    stmt.setInt(pos++, msg.getId());
-      //                stmt.setInt(pos++, folder.getId());
-      //                stmt.setInt(pos++, mbox.getId());
-      //                stmt.setInt(pos++, mbox.getId());
-      //                rs = stmt.executeQuery();
-      //                if (rs.next())
-      //                    throw MailServiceException.ALREADY_EXISTS(rs.getString(1));
-      //                rs.close();
-      //                stmt.close();
-      //            }
       int count = 0;
       int batchSize = 500;
       String imapRenumber =
@@ -817,7 +644,7 @@ public class DbMailItem {
           String prevFolders = ud.getPrevFolders();
           if (!StringUtil.isNullOrEmpty(prevFolders)) {
             String[] modseq2FolderId = prevFolders.split(";");
-            int maxCount = mbox.getAccount().getServer().getPrevFoldersToTrackMax();
+            int maxCount = Provisioning.getInstance().getAccountByMailbox(mbox).getServer().getPrevFoldersToTrackMax();
             if (modseq2FolderId.length < maxCount) {
               prevFolders += ";" + modseq + ":" + ud.folderId;
             } else {
@@ -848,10 +675,6 @@ public class DbMailItem {
       stmt.close();
       stmt = null;
     } catch (SQLException e) {
-      // catch item_id uniqueness constraint violation and return failure
-      //            if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW))
-      //                throw MailServiceException.ALREADY_EXISTS(msgs.toString(), e);
-      //            else
       throw ServiceException.FAILURE("writing new folder data for messages", e);
     } finally {
       DbPool.closeStatement(stmt);
@@ -972,8 +795,8 @@ public class DbMailItem {
     if (ids.isEmpty()) {
       return;
     }
-    for (int i = 0; i < ids.size(); i += Db.getINClauseBatchSize()) {
-      int count = Math.min(Db.getINClauseBatchSize(), ids.size() - i);
+    for (int i = 0; i < ids.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+      int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, ids.size() - i);
       int updated;
       PreparedStatement stmt = null;
       try { // update MAIL_ITEM table
@@ -1073,8 +896,8 @@ public class DbMailItem {
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
-      for (int i = 0; i < children.length; i += Db.getINClauseBatchSize()) {
-        int count = Math.min(Db.getINClauseBatchSize(), children.length - i);
+      for (int i = 0; i < children.length; i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, children.length - i);
         stmt =
             conn.prepareStatement(
                 "UPDATE "
@@ -1102,51 +925,6 @@ public class DbMailItem {
     } catch (SQLException e) {
       throw ServiceException.FAILURE(
           "adding children to parent " + (parent == null ? "NULL" : parent.getId() + ""), e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static void reparentChildren(MailItem oldParent, MailItem newParent)
-      throws ServiceException {
-    if (oldParent == newParent) {
-      return;
-    }
-    Mailbox mbox = oldParent.getMailbox();
-    if (mbox != newParent.getMailbox()) {
-      throw MailServiceException.WRONG_MAILBOX();
-    }
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String relation = (oldParent instanceof VirtualConversation ? "id = ?" : "parent_id = ?");
-
-      stmt =
-          conn.prepareStatement(
-              "UPDATE "
-                  + getMailItemTableName(oldParent)
-                  + " SET parent_id = ?, mod_metadata = ?, change_date = ?"
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + relation);
-      int pos = 1;
-      if (newParent instanceof VirtualConversation) {
-        stmt.setNull(pos++, Types.INTEGER);
-      } else {
-        stmt.setInt(pos++, newParent.getId());
-      }
-      stmt.setInt(pos++, mbox.getOperationChangeID());
-      stmt.setInt(pos++, mbox.getOperationTimestamp());
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(
-          pos++,
-          oldParent instanceof VirtualConversation
-              ? ((VirtualConversation) oldParent).getMessageId()
-              : oldParent.getId());
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE(
-          "writing new parent for children of item " + oldParent.getId(), e);
     } finally {
       DbPool.closeStatement(stmt);
     }
@@ -1222,7 +1000,6 @@ public class DbMailItem {
       throws ServiceException {
     Mailbox mbox = item.getMailbox();
     String name = item.getName().isEmpty() ? null : item.getName();
-    checkNamingConstraint(mbox, folderId, name, item.getId());
 
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
@@ -1267,7 +1044,7 @@ public class DbMailItem {
       }
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(name, e);
       } else {
         throw ServiceException.FAILURE(
@@ -1280,7 +1057,6 @@ public class DbMailItem {
 
   public void update(MailItem item, Metadata metadata) throws ServiceException {
     String name = item.getName().isEmpty() ? null : item.getName();
-    checkNamingConstraint(mailbox, item.getFolderId(), name, item.getId());
 
     DbConnection conn = mailbox.getOperationConnection();
     PreparedStatement stmt = null;
@@ -1341,7 +1117,7 @@ public class DbMailItem {
       }
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(item.getName(), e);
       } else {
         throw ServiceException.FAILURE(
@@ -1380,153 +1156,11 @@ public class DbMailItem {
     }
   }
 
-  public static void openConversation(String hash, MailItem item) throws ServiceException {
-    Mailbox mbox = item.getMailbox();
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String command = Db.supports(Db.Capability.REPLACE_INTO) ? "REPLACE" : "INSERT";
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
-      stmt =
-          conn.prepareStatement(
-              command
-                  + " INTO "
-                  + getConversationTableName(item)
-                  + "("
-                  + mailbox_id
-                  + "hash, conv_id)"
-                  + " VALUES ("
-                  + (DebugConfig.disableMailboxGroups ? "" : "?, ")
-                  + "?, ?)");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setString(pos++, hash);
-      stmt.setInt(pos++, item.getId());
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
-        try {
-          DbPool.closeStatement(stmt);
-
-          stmt =
-              conn.prepareStatement(
-                  "UPDATE "
-                      + getConversationTableName(item)
-                      + " SET conv_id = ? WHERE "
-                      + IN_THIS_MAILBOX_AND
-                      + "hash = ?");
-          int pos = 1;
-          stmt.setInt(pos++, item.getId());
-          pos = setMailboxId(stmt, mbox, pos);
-          stmt.setString(pos++, hash);
-          stmt.executeUpdate();
-        } catch (SQLException nested) {
-          throw ServiceException.FAILURE(
-              "updating open conversation association for hash " + hash, nested);
-        }
-      } else {
-        throw ServiceException.FAILURE("writing open conversation association for hash " + hash, e);
-      }
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static void closeConversation(String hash, MailItem item) throws ServiceException {
-    Mailbox mbox = item.getMailbox();
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "DELETE FROM "
-                  + getConversationTableName(item)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "hash = ? AND conv_id = ?");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setString(pos++, hash);
-      stmt.setInt(pos++, item.getId());
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("closing open conversation association for hash " + hash, e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  /**
-   * Deletes rows from <tt>open_conversation</tt> whose items are older than the given date.
-   *
-   * @param mbox the mailbox
-   * @param beforeDate the cutoff date in seconds
-   */
-  public static void closeOldConversations(Mailbox mbox, int beforeDate) throws ServiceException {
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ZimbraLog.purge.debug("Closing conversations dated before %d.", beforeDate);
-    try {
-      String mailboxJoin =
-          (DebugConfig.disableMailboxGroups
-              ? ""
-              : " AND mi.mailbox_id = open_conversation.mailbox_id");
-      stmt =
-          conn.prepareStatement(
-              "DELETE FROM "
-                  + getConversationTableName(mbox)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "conv_id IN ("
-                  + "  SELECT id FROM "
-                  + getMailItemTableName(mbox, "mi")
-                  + "  WHERE mi.id = open_conversation.conv_id"
-                  + mailboxJoin
-                  + "  AND date < ?)");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, beforeDate);
-      int numRows = stmt.executeUpdate();
-      if (numRows > 0) {
-        ZimbraLog.purge.info("Closed %d conversations dated before %d.", numRows, beforeDate);
-      }
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("closing open conversations dated before " + beforeDate, e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static void changeOpenTargets(MailItem oldTarget, int newTargetId)
-      throws ServiceException {
-    Mailbox mbox = oldTarget.getMailbox();
-    int oldTargetId =
-        oldTarget instanceof VirtualConversation
-            ? ((VirtualConversation) oldTarget).getMessageId()
-            : oldTarget.getId();
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "UPDATE "
-                  + getConversationTableName(oldTarget)
-                  + " SET conv_id = ? WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "conv_id = ?");
-      int pos = 1;
-      stmt.setInt(pos++, newTargetId);
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, oldTargetId);
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE(
-          "switching open conversation association for item " + oldTarget.getId(), e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
+  static List<String> withMailboxId(String... columns) {
+    List<String> out = new ArrayList<>();
+    out.add("mailbox_id");
+    out.addAll(Arrays.asList(columns));
+    return out;
   }
 
   public static void saveDate(MailItem item) throws ServiceException {
@@ -1550,41 +1184,6 @@ public class DbMailItem {
       stmt.executeUpdate();
     } catch (SQLException e) {
       throw ServiceException.FAILURE("setting IMAP UID for item " + item.getId(), e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static int updateLocatorAndDigest(
-      DbConnection conn,
-      Mailbox mbox,
-      String tableName,
-      String idColumn,
-      int itemId,
-      int revision,
-      String locator,
-      String digest)
-      throws ServiceException {
-    PreparedStatement stmt = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "UPDATE "
-                  + tableName
-                  + " SET locator = ?, blob_digest = ?"
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + idColumn
-                  + " = ? AND mod_content=?");
-      int pos = 1;
-      stmt.setString(pos++, locator);
-      stmt.setString(pos++, digest);
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, itemId);
-      stmt.setInt(pos++, revision);
-      return stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("updating locator and digest " + itemId + "-" + revision, e);
     } finally {
       DbPool.closeStatement(stmt);
     }
@@ -1626,8 +1225,8 @@ public class DbMailItem {
     DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     try {
-      for (int i = 0; i < itemIDs.size(); i += Db.getINClauseBatchSize()) {
-        int count = Math.min(Db.getINClauseBatchSize(), itemIDs.size() - i);
+      for (int i = 0; i < itemIDs.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, itemIDs.size() - i);
         stmt =
             conn.prepareStatement(
                 "UPDATE "
@@ -1683,82 +1282,22 @@ public class DbMailItem {
     PreparedStatement stmt = null;
     ResultSet rs = null;
     try {
-      if (Db.supports(Db.Capability.MULTITABLE_UPDATE)) {
-        stmt =
-            conn.prepareStatement(
-                "UPDATE "
-                    + getMailItemTableName(folder)
-                    + ", "
-                    + "(SELECT parent_id pid, COUNT(*) count FROM "
-                    + getMailItemTableName(folder)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + "folder_id = ? AND parent_id IS NOT NULL GROUP BY parent_id) AS x"
-                    + " SET size = size - count, metadata = NULL, mod_metadata = ?, change_date = ?"
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + "id = pid AND type = "
-                    + MailItem.Type.CONVERSATION.toByte());
-        int pos = 1;
-        pos = setMailboxId(stmt, mbox, pos);
-        stmt.setInt(pos++, folder.getId());
-        stmt.setInt(pos++, mbox.getOperationChangeID());
-        stmt.setInt(pos++, mbox.getOperationTimestamp());
-        pos = setMailboxId(stmt, mbox, pos);
-        stmt.executeUpdate();
-        stmt.close();
-      } else {
-        stmt =
-            conn.prepareStatement(
-                "SELECT parent_id, COUNT(*) FROM "
-                    + getMailItemTableName(folder)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + "folder_id = ? AND parent_id IS NOT NULL"
-                    + " GROUP BY parent_id");
-        int pos = 1;
-        pos = setMailboxId(stmt, mbox, pos);
-        stmt.setInt(pos++, folder.getId());
-        rs = stmt.executeQuery();
-        Map<Integer, List<Integer>> counts = new HashMap<>();
-        while (rs.next()) {
-          int convId = rs.getInt(1), count = rs.getInt(2);
-          List<Integer> targets = counts.get(count);
-          if (targets == null) {
-            counts.put(count, targets = new ArrayList<>());
-          }
-          targets.add(convId);
-        }
-        rs.close();
-        stmt.close();
+      stmt =
+          conn.prepareStatement(
+              DbUtil.decrementConversationSizes(
+                      getMailItemTableName(folder),
+                      IN_THIS_MAILBOX_AND + "folder_id = ?",
+                      IN_THIS_MAILBOX_AND,
+                      MailItem.Type.CONVERSATION.toByte()));
+      int pos = 1;
+      pos = setMailboxId(stmt, mbox, pos);
+      stmt.setInt(pos++, folder.getId());
+      stmt.setInt(pos++, mbox.getOperationChangeID());
+      stmt.setInt(pos++, mbox.getOperationTimestamp());
+      pos = setMailboxId(stmt, mbox, pos);
+      stmt.executeUpdate();
+      stmt.close();
 
-        for (Map.Entry<Integer, List<Integer>> update : counts.entrySet()) {
-          List<Integer> convIDs = update.getValue();
-          for (int i = 0; i < convIDs.size(); i += Db.getINClauseBatchSize()) {
-            int count = Math.min(Db.getINClauseBatchSize(), convIDs.size() - i);
-            stmt =
-                conn.prepareStatement(
-                    "UPDATE "
-                        + getMailItemTableName(folder)
-                        + " SET size = size - ?, metadata = NULL, mod_metadata = ?, change_date = ?"
-                        + " WHERE "
-                        + IN_THIS_MAILBOX_AND
-                        + DbUtil.whereIn("id", count)
-                        + "  AND type = "
-                        + MailItem.Type.CONVERSATION.toByte());
-            pos = 1;
-            stmt.setInt(pos++, update.getKey());
-            stmt.setInt(pos++, mbox.getOperationChangeID());
-            stmt.setInt(pos++, mbox.getOperationTimestamp());
-            pos = setMailboxId(stmt, mbox, pos);
-            for (int index = i; index < i + count; index++) {
-              stmt.setInt(pos++, convIDs.get(index));
-            }
-            stmt.executeUpdate();
-            stmt.close();
-          }
-        }
-      }
 
       return getPurgedConversations(mbox, candidates);
     } catch (SQLException e) {
@@ -1790,86 +1329,27 @@ public class DbMailItem {
     ResultSet rs = null;
     try {
       String table = getMailItemTableName(mbox);
-      if (Db.supports(Db.Capability.MULTITABLE_UPDATE)) {
-        for (int i = 0; i < ids.size(); i += Db.getINClauseBatchSize()) {
-          int count = Math.min(Db.getINClauseBatchSize(), ids.size() - i);
-          stmt =
-              conn.prepareStatement(
-                  "UPDATE "
-                      + table
-                      + ", "
-                      + "(SELECT parent_id pid, COUNT(*) count FROM "
-                      + getMailItemTableName(mbox)
-                      + " WHERE "
-                      + IN_THIS_MAILBOX_AND
-                      + DbUtil.whereIn("id", count)
-                      + " AND parent_id IS NOT NULL GROUP BY parent_id) AS x SET size = size -"
-                      + " count, metadata = NULL, mod_metadata = ?, change_date = ? WHERE "
-                      + IN_THIS_MAILBOX_AND
-                      + "id = pid AND type = "
-                      + MailItem.Type.CONVERSATION.toByte());
-          int pos = 1;
-          pos = setMailboxId(stmt, mbox, pos);
-          for (int index = i; index < i + count; index++) {
-            stmt.setInt(pos++, ids.get(index));
-          }
-          stmt.setInt(pos++, mbox.getOperationChangeID());
-          stmt.setInt(pos++, mbox.getOperationTimestamp());
-          pos = setMailboxId(stmt, mbox, pos);
-          stmt.executeUpdate();
-          stmt.close();
-        }
-      } else {
+      for (int i = 0; i < ids.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, ids.size() - i);
         stmt =
             conn.prepareStatement(
-                "SELECT parent_id, COUNT(*) FROM "
-                    + getMailItemTableName(mbox)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + DbUtil.whereIn("id", ids.size())
-                    + " AND parent_id IS NOT NULL"
-                    + " GROUP BY parent_id");
+                DbUtil.decrementConversationSizes(
+                        table,
+                        IN_THIS_MAILBOX_AND + DbUtil.whereIn("id", count),
+                        IN_THIS_MAILBOX_AND,
+                        MailItem.Type.CONVERSATION.toByte()));
         int pos = 1;
         pos = setMailboxId(stmt, mbox, pos);
-        for (int id : ids) {
-          stmt.setInt(pos++, id);
+        for (int index = i; index < i + count; index++) {
+          stmt.setInt(pos++, ids.get(index));
         }
-        rs = stmt.executeQuery();
-        Map<Integer, List<Integer>> counts = new HashMap<>();
-        while (rs.next()) {
-          int convId = rs.getInt(1), count = rs.getInt(2);
-          List<Integer> targets = counts.get(count);
-          if (targets == null) {
-            counts.put(count, targets = new ArrayList<>());
-          }
-          targets.add(convId);
-        }
-        rs.close();
+        stmt.setInt(pos++, mbox.getOperationChangeID());
+        stmt.setInt(pos++, mbox.getOperationTimestamp());
+        pos = setMailboxId(stmt, mbox, pos);
+        stmt.executeUpdate();
         stmt.close();
-
-        for (Map.Entry<Integer, List<Integer>> update : counts.entrySet()) {
-          stmt =
-              conn.prepareStatement(
-                  "UPDATE "
-                      + getMailItemTableName(mbox)
-                      + " SET size = size - ?, metadata = NULL, mod_metadata = ?, change_date = ?"
-                      + " WHERE "
-                      + IN_THIS_MAILBOX_AND
-                      + DbUtil.whereIn("id", update.getValue().size())
-                      + " AND type = "
-                      + MailItem.Type.CONVERSATION.toByte());
-          pos = 1;
-          stmt.setInt(pos++, update.getKey());
-          stmt.setInt(pos++, mbox.getOperationChangeID());
-          stmt.setInt(pos++, mbox.getOperationTimestamp());
-          pos = setMailboxId(stmt, mbox, pos);
-          for (int convId : update.getValue()) {
-            stmt.setInt(pos++, convId);
-          }
-          stmt.executeUpdate();
-          stmt.close();
-        }
       }
+
     } catch (SQLException e) {
       throw ServiceException.FAILURE(
           "marking deletions for conversations touching "
@@ -1898,8 +1378,8 @@ public class DbMailItem {
       // note: be somewhat careful making changes here, as <tt>i</tt> and <tt>it</tt> operate
       // separately
       Iterator<Integer> it = candidates.iterator();
-      for (int i = 0; i < candidates.size(); i += Db.getINClauseBatchSize()) {
-        int count = Math.min(Db.getINClauseBatchSize(), candidates.size() - i);
+      for (int i = 0; i < candidates.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, candidates.size() - i);
         stmt =
             conn.prepareStatement(
                 "SELECT id FROM "
@@ -1997,10 +1477,10 @@ public class DbMailItem {
     }
 
     DbConnection conn = mbox.getOperationConnection();
-    for (int offset = 0; offset < targets.size(); offset += Db.getINClauseBatchSize()) {
+    for (int offset = 0; offset < targets.size(); offset += DbUtil.IN_CLAUSE_BATCH_SIZE) {
       PreparedStatement stmt = null;
       try {
-        int count = Math.min(Db.getINClauseBatchSize(), targets.size() - offset);
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, targets.size() - offset);
         if (!fromDumpster && mbox.dumpsterEnabled()) {
           copyToDumpster(conn, mbox, targets, offset, count, unsetDeletedFlag);
         }
@@ -2028,12 +1508,12 @@ public class DbMailItem {
 
   // parent_id = null, change_date = ? (to be set to deletion time)
   private static String MAIL_ITEM_DUMPSTER_COPY_SRC_FIELDS =
-      (DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ")
+      "mailbox_id, "
           + "id, type, parent_id, folder_id, prev_folders, index_id, imap_id, date, size, locator,"
           + " blob_digest, unread, tag_names, sender, recipients, subject, name, metadata, ?, ?,"
           + " mod_content, uuid, ";
   private static String MAIL_ITEM_DUMPSTER_COPY_DEST_FIELDS =
-      (DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ")
+      "mailbox_id, "
           + "id, type, parent_id, folder_id, prev_folders, index_id, imap_id, date, size, locator,"
           + " blob_digest, unread, tag_names, sender, recipients, subject, name, metadata,"
           + " mod_metadata, change_date, mod_content, uuid, flags";
@@ -2068,12 +1548,11 @@ public class DbMailItem {
     // Copy the mail_item rows being deleted to dumpster_mail_item.  Copy the corresponding rows
     // from appointment and revision tables to their dumpster counterparts.  They are copied here,
     // just before cascaded deletes following mail_item deletion.
-    String command = Db.supports(Db.Capability.REPLACE_INTO) ? "REPLACE" : "INSERT";
+    String command = "REPLACE";
     String miWhere =
         DbUtil.whereIn("id", count)
             + " AND type IN "
             + DUMPSTER_TYPES
-            + (!mbox.useDumpsterForSpam() ? " AND folder_id != " + Mailbox.ID_FOLDER_SPAM : "")
             + " AND folder_id != "
             + Mailbox.ID_FOLDER_DRAFTS;
     PreparedStatement miCopyStmt = null;
@@ -2089,10 +1568,7 @@ public class DbMailItem {
                   + " SELECT "
                   + MAIL_ITEM_DUMPSTER_COPY_SRC_FIELDS
                   + (unsetDeletedFlag
-                      ? Db.getInstance()
-                          .bitANDNOT(
-                              "flags",
-                              String.valueOf(Flag.BITMASK_DELETED)) /* negate deleted flag value */
+                      ? "flags & ~" + Flag.BITMASK_DELETED
                       : "flags")
                   + " FROM "
                   + miTableName
@@ -2170,334 +1646,6 @@ public class DbMailItem {
     }
   }
 
-  public static void writeTombstones(Mailbox mbox, TypedIdList tombstones) throws ServiceException {
-    if (tombstones == null || tombstones.isEmpty()) {
-      return;
-    }
-
-    for (Map.Entry<MailItem.Type, List<TypedIdList.ItemInfo>> entry : tombstones) {
-      MailItem.Type type = entry.getKey();
-      switch (type) {
-        case VIRTUAL_CONVERSATION:
-          continue;
-      }
-
-      StringBuilder row = new StringBuilder();
-      for (TypedIdList.ItemInfo stone : entry.getValue()) {
-        // the list of tombstones is comma-delimited
-        row.append(row.length() == 0 ? "" : ",").append(stone.getId());
-        if (stone.getUuid() != null) {
-          // a tombstone may either be ID or ID:UUID, so serialize accordingly
-          row.append(':').append(stone.getUuid());
-        }
-
-        // catch overflows of TEXT values; since all chars are ASCII, no need to convert to UTF-8
-        // for length check beforehand
-        if (row.length() > MAX_TEXT_LENGTH - 128) {
-          writeTombstone(mbox, type, row.toString());
-          row.setLength(0);
-        }
-      }
-
-      writeTombstone(mbox, type, row.toString());
-    }
-  }
-
-  private static void writeTombstone(Mailbox mbox, MailItem.Type type, String row)
-      throws ServiceException {
-    if (Strings.isNullOrEmpty(row)) {
-      return;
-    }
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
-      stmt =
-          conn.prepareStatement(
-              "INSERT INTO "
-                  + getTombstoneTableName(mbox)
-                  + "("
-                  + mailbox_id
-                  + "sequence, date, type, ids)"
-                  + " VALUES ("
-                  + MAILBOX_ID_VALUE
-                  + "?, ?, ?, ?)");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, mbox.getOperationChangeID());
-      stmt.setInt(pos++, mbox.getOperationTimestamp());
-      stmt.setByte(pos++, type.toByte());
-      stmt.setString(pos++, row);
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("writing tombstones for " + type + "(s): " + row, e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static List<Integer> readTombstones(
-      Mailbox mbox, DbConnection conn, long lastSync, Set<MailItem.Type> types)
-      throws ServiceException {
-    List<Integer> tombstones = new ArrayList<>();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    StringBuilder typesValue = new StringBuilder();
-    if (types.size() > 1) {
-      typesValue.append("(");
-      int i = 0;
-      for (MailItem.Type type : types) {
-        if (i != 0) {
-          typesValue.append(",");
-        }
-        typesValue.append(type.toByte());
-        i = 1;
-      }
-      typesValue.append(")");
-    }
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT ids FROM "
-                  + getTombstoneTableName(mbox)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "sequence > ? And type"
-                  + (types.size() == 1
-                      ? " = " + types.iterator().next().toByte()
-                      : " IN " + typesValue)
-                  + " AND ids IS NOT NULL ORDER BY sequence");
-      Db.getInstance().enableStreaming(stmt);
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setLong(pos++, lastSync);
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        String row = rs.getString(1);
-        if (row == null || row.equals("")) {
-          continue;
-        }
-
-        // the list of tombstones is comma-delimited
-        for (String stone : row.split(",")) {
-          try {
-            // a tombstone may either be ID or ID:UUID, so parse accordingly
-            int delimiter = stone.indexOf(':');
-            if (delimiter == -1) {
-              tombstones.add(Integer.parseInt(stone));
-            } else {
-              tombstones.add(Integer.parseInt(stone.substring(0, delimiter)));
-            }
-          } catch (NumberFormatException nfe) {
-            ZimbraLog.sync.warn("unparseable TOMBSTONE entry: " + stone);
-          }
-        }
-      }
-      return tombstones;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("reading tombstones since change: " + lastSync, e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static TypedIdList readTombstones(Mailbox mbox, long lastSync, boolean equalModSeq)
-      throws ServiceException {
-    TypedIdList tombstones = new TypedIdList();
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      if (equalModSeq) {
-        stmt =
-            conn.prepareStatement(
-                "SELECT type, ids, sequence FROM "
-                    + getTombstoneTableName(mbox)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + "sequence >= ? AND ids IS NOT NULL"
-                    + " ORDER BY sequence");
-      } else {
-        stmt =
-            conn.prepareStatement(
-                "SELECT type, ids, sequence FROM "
-                    + getTombstoneTableName(mbox)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + "sequence > ? AND ids IS NOT NULL"
-                    + " ORDER BY sequence");
-      }
-
-      Db.getInstance().enableStreaming(stmt);
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setLong(pos++, lastSync);
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        MailItem.Type type = MailItem.Type.of(rs.getByte(1));
-        String row = rs.getString(2);
-        int modSeq = rs.getInt(3);
-        if (row == null || row.equals("")) {
-          continue;
-        }
-
-        // the list of tombstones is comma-delimited
-        for (String stone : row.split(",")) {
-          try {
-            // a tombstone may either be ID or ID:UUID, so parse accordingly
-            int delimiter = stone.indexOf(':');
-            if (delimiter == -1) {
-              tombstones.add(type, Integer.parseInt(stone), null, modSeq);
-            } else {
-              tombstones.add(
-                  type,
-                  Integer.parseInt(stone.substring(0, delimiter)),
-                  Strings.emptyToNull(stone.substring(delimiter + 1)),
-                  modSeq);
-            }
-          } catch (NumberFormatException nfe) {
-            ZimbraLog.sync.warn("unparseable TOMBSTONE entry: " + stone);
-          }
-        }
-      }
-      return tombstones;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("reading tombstones since change: " + lastSync, e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static TypedIdList readTombstones(Mailbox mbox, long lastSync) throws ServiceException {
-    return readTombstones(mbox, lastSync, Boolean.FALSE);
-  }
-
-  /**
-   * Deletes tombstones dated earlier than the given timestamp.
-   *
-   * @param mbox the mailbox
-   * @param beforeDate timestamp in seconds
-   * @return the change number of the most recent tombstone that was deleted, or 0 if none were
-   *     removed
-   */
-  public static int purgeTombstones(Mailbox mbox, int beforeDate) throws ServiceException {
-    int cutoff = 0;
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT MAX(sequence) FROM "
-                  + getTombstoneTableName(mbox)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "date <= ?");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setLong(pos++, beforeDate);
-      rs = stmt.executeQuery();
-      if (rs.next()) {
-        cutoff = rs.getInt(1);
-      }
-
-      if (cutoff > 0) {
-        stmt =
-            conn.prepareStatement(
-                "DELETE FROM "
-                    + getTombstoneTableName(mbox)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + "sequence <= ?");
-        pos = 1;
-        pos = setMailboxId(stmt, mbox, pos);
-        stmt.setLong(pos++, cutoff);
-        int numRows = stmt.executeUpdate();
-        if (numRows > 0) {
-          ZimbraLog.mailbox.info("Purged %d tombstones dated before %d.", numRows, beforeDate);
-        }
-      }
-
-      return cutoff;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("purging tombstones with date before " + beforeDate, e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static List<Integer> getDumpsterItems(
-      Mailbox mbox, int lastSync, int folderId, int maxTrack) throws ServiceException {
-    List<Integer> result = new ArrayList<>();
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT id, prev_folders, folder_id, mod_metadata FROM "
-                  + getMailItemTableName(mbox, true)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "mod_metadata > ? "
-                  + " ORDER BY id");
-      Db.getInstance().enableStreaming(stmt);
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setLong(pos++, lastSync);
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        int id = rs.getInt(1);
-        String prevFolders = rs.getString(2);
-        int curFolderId = rs.getInt(3);
-        int modseq = rs.getInt(4);
-        if (lastSync < modseq && curFolderId == folderId) {
-          result.add(id);
-          continue;
-        }
-        if (StringUtil.isNullOrEmpty(prevFolders)) {
-          continue;
-        }
-        // e.g. "101:2;110:5"
-        String[] mappings = prevFolders.split(";");
-        Map<Integer, Integer> modseq2folders = new HashMap<>();
-        for (String info : mappings) {
-          String[] meta = info.split(":");
-          modseq2folders.put(Integer.parseInt(meta[0]), Integer.parseInt(meta[1]));
-        }
-        if (!modseq2folders.containsValue(folderId)) {
-          continue;
-        }
-        int index = 0;
-        while (index < mappings.length && index < maxTrack) {
-          String md2id = mappings[index++];
-          String[] pair = md2id.split(":");
-          int md = Integer.parseInt(pair[0]);
-          if (lastSync < md) {
-            if (folderId == Integer.parseInt(pair[1])) {
-              result.add(id);
-              break;
-            }
-          }
-        }
-      }
-      return result;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("reading mail_item_dumpster since modseq: " + lastSync, e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
   private static final String FOLDER_TYPES =
       "("
           + MailItem.Type.FOLDER.toByte()
@@ -2508,9 +1656,8 @@ public class DbMailItem {
           + ')';
 
   private static final String MESSAGE_TYPES =
-      "(" + MailItem.Type.MESSAGE.toByte() + ',' + MailItem.Type.CHAT.toByte() + ')';
+      "(" + MailItem.Type.MESSAGE.toByte() + ')';
 
-  private static final String CALENDAR_TYPES = "(" + MailItem.Type.APPOINTMENT.toByte() + ')';
 
   private static final String DUMPSTER_TYPES =
       "("
@@ -2519,8 +1666,6 @@ public class DbMailItem {
           + MailItem.Type.CONTACT.toByte()
           + ','
           + MailItem.Type.APPOINTMENT.toByte()
-          + ','
-          + MailItem.Type.CHAT.toByte()
           + ')';
 
   public static final String NON_SEARCHABLE_TYPES =
@@ -2715,9 +1860,7 @@ public class DbMailItem {
                   + ", "
                   + getRevisionTableName(mbox, "rev")
                   + " WHERE mi.id = rev.item_id"
-                  + (DebugConfig.disableMailboxGroups
-                      ? ""
-                      : " AND rev.mailbox_id = ? AND mi.mailbox_id = rev.mailbox_id")
+                  + " AND rev.mailbox_id = ? AND mi.mailbox_id = rev.mailbox_id"
                   + " GROUP BY folder_id");
       setMailboxId(stmt, mbox, 1);
       rs = stmt.executeQuery();
@@ -2770,7 +1913,7 @@ public class DbMailItem {
                   + typeIn(type)
                   + DbSearch.orderBy(sort, false));
       if (type == MailItem.Type.MESSAGE) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       setMailboxId(stmt, mbox, 1);
       rs = stmt.executeQuery();
@@ -2804,6 +1947,7 @@ public class DbMailItem {
 
     List<UnderlyingData> result = new ArrayList<>();
 
+    DbConnection conn = mbox.getOperationConnection();
     StringBuilder sql =
         new StringBuilder("SELECT ")
             .append(DB_FIELDS)
@@ -2817,13 +1961,12 @@ public class DbMailItem {
       sql.append(" LIMIT ?");
     }
 
-    DbConnection conn = mbox.getOperationConnection();
     PreparedStatement stmt = null;
     ResultSet rs = null;
     try {
       stmt = conn.prepareStatement(sql.toString());
       if (parent.getSize() > RESULTS_STREAMING_MIN_ROWS) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -2887,7 +2030,7 @@ public class DbMailItem {
                   + " AND type NOT IN "
                   + NON_SEARCHABLE_TYPES);
       if (relativeTo.getUnreadCount() > RESULTS_STREAMING_MIN_ROWS) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -2940,7 +2083,7 @@ public class DbMailItem {
                   + typeIn(type)
                   + DbSearch.orderBy(sort, false));
       if (folder.getSize() > RESULTS_STREAMING_MIN_ROWS && type == MailItem.Type.MESSAGE) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -3128,9 +2271,9 @@ public class DbMailItem {
     PreparedStatement stmt = null;
     ResultSet rs = null;
     Iterator<Integer> it = ids.iterator();
-    for (int i = 0; i < ids.size(); i += Db.getINClauseBatchSize()) {
+    for (int i = 0; i < ids.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
       try {
-        int count = Math.min(Db.getINClauseBatchSize(), ids.size() - i);
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, ids.size() - i);
         stmt =
             conn.prepareStatement(
                 "SELECT "
@@ -3176,113 +2319,6 @@ public class DbMailItem {
     return result;
   }
 
-  public static UnderlyingData getByName(
-      Mailbox mbox, int folderId, String name, MailItem.Type type) throws ServiceException {
-    if (Mailbox.isCachedType(type)) {
-      throw ServiceException.INVALID_REQUEST("folders and tags must be retrieved from cache", null);
-    }
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT "
-                  + DB_FIELDS
-                  + " FROM "
-                  + getMailItemTableName(mbox, "mi")
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "folder_id = ? AND "
-                  + typeIn(type)
-                  + " AND "
-                  + Db.equalsSTRING("name"));
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, folderId);
-      stmt.setString(pos++, name);
-      rs = stmt.executeQuery();
-
-      if (!rs.next()) {
-        throw MailItem.noSuchItem(-1, type);
-      }
-      UnderlyingData data = constructItem(rs);
-      MailItem.Type resultType = MailItem.Type.of(data.type);
-      if (!MailItem.isAcceptableType(type, resultType)) {
-        throw MailItem.noSuchItem(data.id, type);
-      }
-      if (resultType == MailItem.Type.CONVERSATION) {
-        completeConversation(mbox, conn, data);
-      }
-      return data;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE(
-          "fetching item by name ('" + name + "' in folder " + folderId + ")", e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static UnderlyingData getByHash(Mailbox mbox, String hash) throws ServiceException {
-    return ListUtil.getFirstElement(getByHashes(mbox, Arrays.asList(hash)));
-  }
-
-  public static List<UnderlyingData> getByHashes(Mailbox mbox, List<String> hashes)
-      throws ServiceException {
-    if (ListUtil.isEmpty(hashes)) {
-      return null;
-    }
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT "
-                  + DB_FIELDS
-                  + " FROM "
-                  + getMailItemTableName(mbox, "mi")
-                  + ", "
-                  + getConversationTableName(mbox, "oc")
-                  + " WHERE mi.id = oc.conv_id AND "
-                  + DbUtil.whereIn("oc.hash", hashes.size())
-                  + (DebugConfig.disableMailboxGroups
-                      ? ""
-                      : " AND oc.mailbox_id = ? AND mi.mailbox_id = oc.mailbox_id"));
-      int pos = 1;
-      for (String hash : hashes) {
-        stmt.setString(pos++, hash);
-      }
-      pos = setMailboxId(stmt, mbox, pos);
-      rs = stmt.executeQuery();
-
-      List<UnderlyingData> dlist = new ArrayList<>(3);
-      Set<Integer> convIds = Sets.newHashSetWithExpectedSize(3);
-      while (rs.next()) {
-        int id = rs.getInt(CI_ID);
-        if (convIds.contains(id)) {
-          continue;
-        }
-
-        UnderlyingData data = constructItem(rs);
-        if (data.type == MailItem.Type.CONVERSATION.toByte()) {
-          completeConversation(mbox, conn, data);
-        }
-        dlist.add(data);
-        convIds.add(data.id);
-      }
-      return dlist.isEmpty() ? null : dlist;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching conversation for hash " + hashes, e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
   public static Pair<List<Integer>, TypedIdList> getModifiedItems(
       Mailbox mbox, MailItem.Type type, long lastSync, int sinceDate, Set<Integer> visible)
       throws ServiceException {
@@ -3319,7 +2355,7 @@ public class DbMailItem {
           type == MailItem.Type.UNKNOWN ? "type NOT IN " + NON_SYNCABLE_TYPES : typeIn(type);
       String dateConstraint = sinceDate > 0 ? "date > ? AND " : "";
       StringBuilder buf = new StringBuilder();
-      buf.append("SELECT id, type, folder_id, uuid, mod_metadata, prev_folders" + " FROM ")
+      buf.append("SELECT id, type, folder_id, uuid, mod_metadata, prev_folders FROM ")
           .append(getMailItemTableName(mbox))
           .append(" WHERE ")
           .append(IN_THIS_MAILBOX_AND)
@@ -3327,13 +2363,13 @@ public class DbMailItem {
           .append(dateConstraint)
           .append(typeConstraint)
           .append(" ORDER BY mod_metadata, id");
-      if (limit > 0 && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-        buf.append(" ").append(Db.getInstance().limit(limit));
+      if (limit > 0) {
+        buf.append(" ").append(DbUtil.limit(limit));
       }
 
       stmt = conn.prepareStatement(buf.toString());
       if (type == MailItem.Type.MESSAGE) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -3375,7 +2411,7 @@ public class DbMailItem {
       }
       stmt = conn.prepareStatement(buf.toString());
       if (type == MailItem.Type.MESSAGE) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -3397,81 +2433,6 @@ public class DbMailItem {
     } finally {
       DbPool.closeStatement(stmt);
     }
-  }
-
-  public static Pair<List<Map<String, String>>, TypedIdList> getItemsChangedSinceDate(
-      Mailbox mbox, MailItem.Type type, int changeDate, Set<Integer> visible)
-      throws ServiceException {
-    int lastDeleteSync = -1;
-    if (Mailbox.isCachedType(type)) {
-      throw ServiceException.INVALID_REQUEST("folders and tags must be retrieved from cache", null);
-    }
-    List<Map<String, String>> idList = new ArrayList<>();
-    TypedIdList missed = new TypedIdList();
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String typeConstraint =
-          type == MailItem.Type.UNKNOWN ? "type NOT IN " + NON_SYNCABLE_TYPES : typeIn(type);
-      String dateConstraint = changeDate > 0 ? "change_date > ? AND " : "";
-      stmt =
-          conn.prepareStatement(
-              "SELECT id, type, parent_id, folder_id, prev_folders, date, mod_metadata,"
-                  + " change_date, uuid FROM "
-                  + getMailItemTableName(mbox)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + dateConstraint
-                  + typeConstraint
-                  + " ORDER BY mod_metadata, id");
-      if (type == MailItem.Type.MESSAGE) {
-        Db.getInstance().enableStreaming(stmt);
-      }
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      if (changeDate > 0) {
-        stmt.setInt(pos++, changeDate);
-      }
-      ResultSet rs = null;
-      try {
-        rs = stmt.executeQuery();
-        while (rs.next()) {
-
-          Map<String, String> resultData = new HashMap<>();
-          resultData.put("id", Integer.toString(rs.getInt(1)));
-          resultData.put("type", Integer.toString(rs.getInt(2)));
-          resultData.put("parent_id", Integer.toString(rs.getInt(3)));
-          resultData.put("folder_id", Integer.toString(rs.getInt(4)));
-          resultData.put("prev_folders", rs.getString(5));
-          long temp = rs.getInt(6) * 1000L;
-          resultData.put("date", Long.toString(temp));
-          resultData.put("mod_metadata", Integer.toString(rs.getInt(7)));
-          temp = rs.getInt(8) * 1000L;
-          resultData.put("change_date", Long.toString(temp));
-          if (visible == null || visible.contains(rs.getInt(3))) {
-            idList.add(resultData);
-          } else {
-            int modSeq = rs.getInt(7);
-            if (modSeq > lastDeleteSync) {
-              missed.add(
-                  MailItem.Type.of(rs.getByte(2)),
-                  rs.getInt(1),
-                  rs.getString(9),
-                  modSeq,
-                  rs.getString(5));
-            }
-          }
-        }
-      } finally {
-        DbPool.closeResults(rs);
-      }
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("Getting items modified since " + changeDate, e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-
-    return new Pair<>(idList, missed);
   }
 
   /**
@@ -3530,13 +2491,13 @@ public class DbMailItem {
     }
 
     Map<Integer, UnderlyingData> conversations =
-        new HashMap<>(Db.getINClauseBatchSize() * 3 / 2);
+        new HashMap<>(DbUtil.IN_CLAUSE_BATCH_SIZE * 3 / 2);
 
     PreparedStatement stmt = null;
     ResultSet rs = null;
-    for (int i = 0; i < convData.size(); i += Db.getINClauseBatchSize()) {
+    for (int i = 0; i < convData.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
       try {
-        int count = Math.min(Db.getINClauseBatchSize(), convData.size() - i);
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, convData.size() - i);
         stmt =
             conn.prepareStatement(
                 "SELECT parent_id, unread, flags, tag_names"
@@ -3643,7 +2604,7 @@ public class DbMailItem {
         buf.append(" ").append(limitClause);
       }
       stmt = conn.prepareStatement(buf.toString());
-      Db.getInstance().enableStreaming(stmt); // Assume we're dealing with a very large result set.
+      DbUtil.enableStreaming(stmt); // Assume we're dealing with a very large result set.
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
 
@@ -3653,55 +2614,6 @@ public class DbMailItem {
       return info;
     } catch (SQLException e) {
       throw ServiceException.FAILURE("fetching list of items to delete", e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static HashSet<Integer> getItemsWithOutdatedRevisions(Mailbox mbox, int before)
-      throws ServiceException {
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    HashSet<Integer> outdatedIds = new HashSet<>();
-
-    if (before <= 0) {
-      return outdatedIds;
-    }
-
-    try {
-      StringBuilder constraint = new StringBuilder();
-      String dateColumn = "date";
-
-      constraint.append(dateColumn).append(" < ? ");
-
-      String orderByDate = " ORDER BY " + dateColumn;
-
-      stmt =
-          conn.prepareStatement(
-              "SELECT item_id"
-                  + " FROM "
-                  + getRevisionTableName(mbox)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + constraint
-                  + orderByDate);
-
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setInt(pos++, before);
-
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        outdatedIds.add(rs.getInt(1));
-      }
-
-      stmt = null;
-      return outdatedIds;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching list of items with outdated revisions for purge", e);
     } finally {
       DbPool.closeResults(rs);
       DbPool.closeStatement(stmt);
@@ -3740,8 +2652,8 @@ public class DbMailItem {
         constraint.append(" AND unread = ?");
       }
       String orderByLimit = "";
-      if (maxItems != null && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-        orderByLimit = " ORDER BY " + dateColumn + " " + Db.getInstance().limit(maxItems);
+      if (maxItems != null) {
+        orderByLimit = " ORDER BY " + dateColumn + " " + DbUtil.limit(maxItems);
       }
 
       stmt =
@@ -3755,7 +2667,7 @@ public class DbMailItem {
                   + constraint
                   + orderByLimit);
       if (globalMessages || getTotalFolderSize(folders) > RESULTS_STREAMING_MIN_ROWS) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -3860,8 +2772,7 @@ public class DbMailItem {
   static List<Integer> accumulateLeafNodes(PendingDelete info, Mailbox mbox, ResultSet rs)
       throws SQLException, ServiceException {
     boolean dumpsterEnabled = mbox.dumpsterEnabled();
-    boolean useDumpsterForSpam = mbox.useDumpsterForSpam();
-    StoreManager sm = StoreManager.getInstance();
+		StoreManager sm = StoreManager.getInstance();
     List<Integer> versioned = new ArrayList<>();
 
     while (rs.next()) {
@@ -3891,7 +2802,6 @@ public class DbMailItem {
         case CONTACT:
           info.contacts++;
           break;
-        case CHAT:
         case MESSAGE:
           isMessage = true;
           break;
@@ -3933,10 +2843,8 @@ public class DbMailItem {
         }
       }
 
-      int fid = folderId != null ? folderId : -1;
-      if (!dumpsterEnabled
-          || fid == Mailbox.ID_FOLDER_DRAFTS
-          || (fid == Mailbox.ID_FOLDER_SPAM && !useDumpsterForSpam)) {
+      int fid = folderId;
+      if (!dumpsterEnabled || fid == Mailbox.ID_FOLDER_DRAFTS) {
         String blobDigest = rs.getString(LEAF_CI_BLOB_DIGEST);
         if (blobDigest != null) {
           info.blobDigests.add(blobDigest);
@@ -3978,8 +2886,7 @@ public class DbMailItem {
       return;
     }
     boolean dumpsterEnabled = mbox.dumpsterEnabled();
-    boolean useDumpsterForSpam = mbox.useDumpsterForSpam();
-    DbConnection conn = mbox.getOperationConnection();
+		DbConnection conn = mbox.getOperationConnection();
     StoreManager sm = StoreManager.getInstance();
 
     PreparedStatement stmt = null;
@@ -3994,9 +2901,7 @@ public class DbMailItem {
                   + getRevisionTableName(mbox, "rev")
                   + " WHERE mi.id = rev.item_id AND "
                   + DbUtil.whereIn("mi.id", versioned.size())
-                  + (DebugConfig.disableMailboxGroups
-                      ? ""
-                      : " AND mi.mailbox_id = ? AND mi.mailbox_id = rev.mailbox_id"));
+                  + " AND mi.mailbox_id = ? AND mi.mailbox_id = rev.mailbox_id");
       int pos = 1;
       for (int vid : versioned) {
         stmt.setInt(pos++, vid);
@@ -4013,10 +2918,8 @@ public class DbMailItem {
           count.increment(0, 0, rs.getLong(3));
         }
 
-        int fid = folderId != null ? folderId : -1;
-        if (!dumpsterEnabled
-            || fid == Mailbox.ID_FOLDER_DRAFTS
-            || (fid == Mailbox.ID_FOLDER_SPAM && !useDumpsterForSpam)) {
+        int fid = folderId;
+        if (!dumpsterEnabled || fid == Mailbox.ID_FOLDER_DRAFTS) {
           String blobDigest = rs.getString(6);
           if (blobDigest != null) {
             info.blobDigests.add(blobDigest);
@@ -4085,8 +2988,8 @@ public class DbMailItem {
     PreparedStatement stmt = null;
     ResultSet rs = null;
     try {
-      for (int i = 0; i < indexIDs.size(); i += Db.getINClauseBatchSize()) {
-        int count = Math.min(Db.getINClauseBatchSize(), indexIDs.size() - i);
+      for (int i = 0; i < indexIDs.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+        int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, indexIDs.size() - i);
         stmt =
             conn.prepareStatement(
                 "SELECT index_id FROM "
@@ -4122,14 +3025,7 @@ public class DbMailItem {
   private static final String IMAP_FIELDS =
       "mi.id, mi.type, mi.imap_id, mi.unread, mi.flags, mi.tag_names";
 
-  static final String IMAP_TYPES =
-      "("
-          + MailItem.Type.MESSAGE.toByte()
-          + ","
-          + MailItem.Type.CHAT.toByte()
-          + ','
-          + MailItem.Type.CONTACT.toByte()
-          + ")";
+  static final String IMAP_TYPES = "(" + MailItem.Type.MESSAGE.toByte() + ")";
 
   public static List<ImapMessage> loadImapFolder(Folder folder) throws ServiceException {
     return loadImapFolder(folder, null, null).getFirst();
@@ -4161,12 +3057,12 @@ public class DbMailItem {
       if (hasCursor) {
         query.append(" AND mi.id > ? ORDER BY mi.id");
       }
-      if (hasLimit && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-        query.append(" ").append(Db.getInstance().limit(limit + 1));
+      if (hasLimit) {
+        query.append(" ").append(DbUtil.limit(limit + 1));
       }
       stmt = conn.prepareStatement(query.toString());
       if (folder.getSize() > RESULTS_STREAMING_MIN_ROWS && !hasLimit) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -4174,21 +3070,10 @@ public class DbMailItem {
       if (hasCursor) {
         stmt.setInt(pos++, cursorId);
       }
-      if (hasLimit && !Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-        stmt.setMaxRows(limit + 1);
-      }
       rs = stmt.executeQuery();
       boolean hasMore = false;
       if (!hasLimit) {
         while (rs.next()) {
-          addImapResult(result, rs);
-        }
-      } else if (!Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-        while (rs.next()) {
-          if (limit-- <= 0) {
-            hasMore = true;
-            break;
-          }
           addImapResult(result, rs);
         }
       } else {
@@ -4213,7 +3098,6 @@ public class DbMailItem {
     result.add(
         new ImapMessage(
             rs.getInt(1),
-            MailItem.Type.of(rs.getByte(2)),
             rs.getInt(3),
             flags,
             DbTag.deserializeTags(rs.getString(6))));
@@ -4272,13 +3156,12 @@ public class DbMailItem {
                   + " AND type = "
                   + MailItem.Type.MESSAGE.toByte()
                   + " AND "
-                  + Db.getInstance()
-                      .bitAND("flags", String.valueOf(Flag.BITMASK_DELETED | Flag.BITMASK_POPPED))
+                  + "flags & " + (Flag.BITMASK_DELETED | Flag.BITMASK_POPPED)
                   + " = 0"
                   + dateConstraint);
       if (getTotalFolderSize(folders) > RESULTS_STREAMING_MIN_ROWS) {
         // TODO: Because of POPPED flag, the folder size no longer represent the count.
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
 
       int pos = 1;
@@ -4363,7 +3246,7 @@ public class DbMailItem {
                   + " ORDER BY date"
                   + (descending ? " DESC" : ""));
       if (type == MailItem.Type.MESSAGE && folder.getSize() > RESULTS_STREAMING_MIN_ROWS) {
-        Db.getInstance().enableStreaming(stmt);
+        DbUtil.enableStreaming(stmt);
       }
       int pos = 1;
       pos = setMailboxId(stmt, mbox, pos);
@@ -4431,7 +3314,7 @@ public class DbMailItem {
       for (boolean fromDumpster : dumpsterOrNot) {
         String query =
             "SELECT "
-                + (DebugConfig.disableMailboxGroups ? groupId : "mailbox_id")
+                + "mailbox_id"
                 + ", id, mod_content,"
                 + " locator, blob_digest FROM "
                 + getMailItemTableName(groupId, fromDumpster)
@@ -4445,7 +3328,7 @@ public class DbMailItem {
 
         query =
             "SELECT "
-                + (DebugConfig.disableMailboxGroups ? groupId : "mailbox_id")
+                + "mailbox_id"
                 + ", item_id, mod_content,"
                 + " locator, blob_digest FROM "
                 + getRevisionTableName(groupId, fromDumpster)
@@ -4699,11 +3582,6 @@ public class DbMailItem {
     return constructItem(rs, 0, fromDumpster);
   }
 
-  static UnderlyingData constructItem(ResultSet rs, int offset)
-      throws SQLException, ServiceException {
-    return constructItem(rs, offset, false);
-  }
-
   static UnderlyingData constructItem(ResultSet rs, int offset, boolean fromDumpster)
       throws SQLException, ServiceException {
     UnderlyingData data = new UnderlyingData();
@@ -4789,416 +3667,6 @@ public class DbMailItem {
     }
     data.uuid = item.getUuid();
     return data;
-  }
-
-  //////////////////////////////////////
-  // CALENDAR STUFF BELOW HERE!
-  //////////////////////////////////////
-
-  public static UnderlyingData getCalendarItem(Mailbox mbox, String uid) throws ServiceException {
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT "
-                  + DB_FIELDS
-                  + " FROM "
-                  + getCalendarItemTableName(mbox, "ci")
-                  + ", "
-                  + getMailItemTableName(mbox, "mi")
-                  + " WHERE ci.uid = ? AND mi.id = ci.item_id AND mi.type IN "
-                  + CALENDAR_TYPES
-                  + (DebugConfig.disableMailboxGroups
-                      ? ""
-                      : " AND ci.mailbox_id = ? AND mi.mailbox_id = ci.mailbox_id"));
-
-      int pos = 1;
-      stmt.setString(pos++, uid);
-      pos = setMailboxId(stmt, mbox, pos);
-      rs = stmt.executeQuery();
-
-      if (rs.next()) {
-        return constructItem(rs);
-      }
-      return null;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching calendar items for mailbox " + mbox.getId(), e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  /**
-   * Return all of the Invite records within the range start&lt;=Invites&lt;end. IE "Give me all the
-   * invites between 7:00 and 9:00" will return you everything from 7:00 to 8:59:59.99
-   *
-   * @param start start time of range, in milliseconds. {@code -1} means to leave the start time
-   *     unconstrained.
-   * @param end end time of range, in milliseconds. {@code -1} means to leave the end time
-   *     unconstrained.
-   * @param folderId
-   * @return list of invites
-   */
-  public static List<UnderlyingData> getCalendarItems(
-      Mailbox mbox, MailItem.Type type, long start, long end, int folderId, int[] excludeFolderIds)
-      throws ServiceException {
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          calendarItemStatement(
-              conn, DB_FIELDS, mbox, type, start, end, folderId, excludeFolderIds);
-      rs = stmt.executeQuery();
-
-      List<UnderlyingData> result = new ArrayList<>();
-      while (rs.next()) {
-        result.add(constructItem(rs));
-      }
-      return result;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching calendar items for mailbox " + mbox.getId(), e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  public static List<UnderlyingData> getCalendarItems(Mailbox mbox, List<String> uids)
-      throws ServiceException {
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    List<UnderlyingData> result = new ArrayList<>();
-    try {
-      for (int i = 0; i < uids.size(); i += Db.getINClauseBatchSize()) {
-        int count = Math.min(Db.getINClauseBatchSize(), uids.size() - i);
-        stmt =
-            conn.prepareStatement(
-                "SELECT "
-                    + DB_FIELDS
-                    + " FROM "
-                    + getCalendarItemTableName(mbox, "ci")
-                    + ", "
-                    + getMailItemTableName(mbox, "mi")
-                    + " WHERE mi.id = ci.item_id AND mi.type IN "
-                    + CALENDAR_TYPES
-                    + (DebugConfig.disableMailboxGroups
-                        ? ""
-                        : " AND ci.mailbox_id = ? AND mi.mailbox_id = ci.mailbox_id")
-                    + " AND "
-                    + DbUtil.whereIn("ci.uid", count));
-        int pos = 1;
-        pos = setMailboxId(stmt, mbox, pos);
-        for (int index = i; index < i + count; index++) {
-          stmt.setString(pos++, uids.get(index));
-        }
-        rs = stmt.executeQuery();
-        while (rs.next()) {
-          result.add(constructItem(rs));
-        }
-        stmt.close();
-        stmt = null;
-      }
-      return result;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching calendar items for mailbox " + mbox.getId(), e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  /**
-   * @param start start time of range, in milliseconds. {@code -1} means to leave the start time
-   *     unconstrained.
-   * @param end end time of range, in milliseconds. {@code -1} means to leave the end time
-   *     unconstrained.
-   */
-  public static TypedIdList listCalendarItems(
-      Mailbox mbox, MailItem.Type type, long start, long end, int folderId, int[] excludeFolderIds)
-      throws ServiceException {
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          calendarItemStatement(
-              conn, "mi.id, mi.type, mi.uuid", mbox, type, start, end, folderId, excludeFolderIds);
-      rs = stmt.executeQuery();
-
-      TypedIdList result = new TypedIdList();
-      while (rs.next()) {
-        result.add(MailItem.Type.of(rs.getByte(2)), rs.getInt(1), rs.getString(3));
-      }
-      return result;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("listing calendar items for mailbox " + mbox.getId(), e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  /**
-   * @param start start time of range, in milliseconds. {@code -1} means to leave the start time
-   *     unconstrained.
-   * @param end end time of range, in milliseconds. {@code -1} means to leave the end time
-   *     unconstrained.
-   */
-  private static PreparedStatement calendarItemStatement(
-      DbConnection conn,
-      String fields,
-      Mailbox mbox,
-      MailItem.Type type,
-      long start,
-      long end,
-      int folderId,
-      int[] excludeFolderIds)
-      throws SQLException {
-    boolean folderSpecified = folderId != Mailbox.ID_AUTO_INCREMENT;
-
-    // Note - Negative times are valid.  However, treat -1 as meaning "unconstrained"
-    // Want appointments that start before the end time
-    String endConstraint = (end != -1) ? " AND ci.start_time < ?" : "";
-    // Want appointments that end after the start time
-    String startConstraint = (start != -1) ? " AND ci.end_time > ?" : "";
-    String typeConstraint =
-        type == MailItem.Type.UNKNOWN ? "type IN " + CALENDAR_TYPES : typeIn(type);
-
-    String excludeFolderPart = "";
-    if (excludeFolderIds != null && excludeFolderIds.length > 0) {
-      excludeFolderPart = " AND " + DbUtil.whereNotIn("folder_id", excludeFolderIds.length);
-    }
-
-    PreparedStatement stmt =
-        conn.prepareStatement(
-            "SELECT "
-                + fields
-                + " FROM "
-                + getCalendarItemTableName(mbox, "ci")
-                + ", "
-                + getMailItemTableName(mbox, "mi")
-                + " WHERE mi.id = ci.item_id"
-                + endConstraint
-                + startConstraint
-                + " AND mi."
-                + typeConstraint
-                + (DebugConfig.disableMailboxGroups
-                    ? ""
-                    : " AND ci.mailbox_id = ? AND mi.mailbox_id = ci.mailbox_id")
-                + (folderSpecified ? " AND folder_id = ?" : "")
-                + excludeFolderPart);
-
-    int pos = 1;
-    if (!endConstraint.isEmpty()) {
-      stmt.setTimestamp(pos++, new Timestamp(end));
-    }
-    if (!startConstraint.isEmpty()) {
-      stmt.setTimestamp(pos++, new Timestamp(start));
-    }
-    pos = setMailboxId(stmt, mbox, pos);
-    if (folderSpecified) {
-      stmt.setInt(pos++, folderId);
-    }
-    if (excludeFolderIds != null) {
-      for (int id : excludeFolderIds) {
-        stmt.setInt(pos++, id);
-      }
-    }
-
-    return stmt;
-  }
-
-  public static void addToCalendarItemTable(CalendarItem calItem) throws ServiceException {
-    Mailbox mbox = calItem.getMailbox();
-
-    long start = calItem.getStartTime();
-    long end = calItem.getEndTime();
-    Timestamp startTs = new Timestamp(start);
-    Timestamp endTs = getEnd(start, end);
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
-      stmt =
-          conn.prepareStatement(
-              "INSERT INTO "
-                  + getCalendarItemTableName(mbox)
-                  + " ("
-                  + mailbox_id
-                  + "uid, item_id, start_time, end_time)"
-                  + " VALUES ("
-                  + (DebugConfig.disableMailboxGroups ? "" : "?, ")
-                  + "?, ?, ?, ?)");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setString(pos++, calItem.getUid());
-      stmt.setInt(pos++, calItem.getId());
-      stmt.setTimestamp(pos++, startTs);
-      stmt.setTimestamp(pos++, endTs);
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE(
-          "writing invite to calendar item table: UID=" + calItem.getUid(), e);
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  private static long MAX_DATE = new GregorianCalendar(9999, 1, 1).getTimeInMillis();
-
-  /**
-   * Return the {@link Timestamp} to be associated with {@code end} Value used to be: new
-   * Timestamp(end <= 0 ? MAX_DATE : end); This means you couldn't have an end date before 1970.
-   * This treatment was introduced without explanation in change 7809. Other changes at that time
-   * Recurrence.java had these lines added in the same change which MAY be related? // get the last
-   * time (-1 means forever) for which the rule has instances public ParsedDateTime getEndTime()
-   * throws ServiceException; Code now loosens the restrictions so that most likely situations where
-   * "end" had a special value which should be translated to MAX_DATE will be covered just in case,
-   * whilst allowing likely real world real end dates to remain uncorrupted.
-   */
-  private static Timestamp getEnd(long start, long end) {
-    if (end <= 0) {
-      if ((end == 0)
-          || (end == -1)
-          || (end < start)
-          || (end > start + Constants.MILLIS_PER_DAY * 366)) {
-        end = MAX_DATE;
-      }
-    }
-    return new Timestamp(end);
-  }
-
-  public static void updateInCalendarItemTable(CalendarItem calItem) throws ServiceException {
-    Mailbox mbox = calItem.getMailbox();
-    long start = calItem.getStartTime();
-    long end = calItem.getEndTime();
-    Timestamp startTs = new Timestamp(start);
-    Timestamp endTs = getEnd(start, end);
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    try {
-      String command = Db.supports(Db.Capability.REPLACE_INTO) ? "REPLACE" : "INSERT";
-      String mailbox_id = DebugConfig.disableMailboxGroups ? "" : "mailbox_id, ";
-      stmt =
-          conn.prepareStatement(
-              command
-                  + " INTO "
-                  + getCalendarItemTableName(mbox)
-                  + " ("
-                  + mailbox_id
-                  + "uid, item_id, start_time, end_time)"
-                  + " VALUES ("
-                  + MAILBOX_ID_VALUE
-                  + "?, ?, ?, ?)");
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setString(pos++, calItem.getUid());
-      stmt.setInt(pos++, calItem.getId());
-      stmt.setTimestamp(pos++, startTs);
-      stmt.setTimestamp(pos++, endTs);
-      stmt.executeUpdate();
-    } catch (SQLException e) {
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
-        try {
-          DbPool.closeStatement(stmt);
-
-          stmt =
-              conn.prepareStatement(
-                  "UPDATE "
-                      + getCalendarItemTableName(mbox)
-                      + " SET item_id = ?, start_time = ?, end_time = ? WHERE "
-                      + IN_THIS_MAILBOX_AND
-                      + "uid = ?");
-          int pos = 1;
-          stmt.setInt(pos++, calItem.getId());
-          stmt.setTimestamp(pos++, startTs);
-          stmt.setTimestamp(pos++, endTs);
-          pos = setMailboxId(stmt, mbox, pos);
-          stmt.setString(pos++, calItem.getUid());
-          stmt.executeUpdate();
-        } catch (SQLException nested) {
-          throw ServiceException.FAILURE(
-              "updating data in calendar item table " + calItem.getUid(), nested);
-        }
-      } else {
-        throw ServiceException.FAILURE(
-            "writing invite to calendar item table " + calItem.getUid(), e);
-      }
-    } finally {
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  /**
-   * @param start start time of range, in milliseconds. {@code -1} means to leave the start time
-   *     unconstrained.
-   * @param end end time of range, in milliseconds. {@code -1} means to leave the end time
-   *     unconstrained.
-   */
-  public static List<CalendarItem.CalendarMetadata> getCalendarItemMetadata(
-      Folder folder, long start, long end) throws ServiceException {
-    Mailbox mbox = folder.getMailbox();
-
-    ArrayList<CalendarItem.CalendarMetadata> result =
-        new ArrayList<>();
-
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      // Note - Negative times are valid.  However, treat -1 as meaning "unconstrained"
-      // Want appointments that end after the start time
-      String startConstraint = (start != -1) ? " AND ci.end_time > ?" : "";
-      // Want appointments that start before the end time
-      String endConstraint = (end != -1) ? " AND ci.start_time < ?" : "";
-      String folderConstraint = " AND mi.folder_id = ?";
-      stmt =
-          conn.prepareStatement(
-              "SELECT mi.mailbox_id, mi.id, ci.uid, mi.mod_metadata, mi.mod_content, ci.start_time,"
-                  + " ci.end_time FROM "
-                  + getMailItemTableName(mbox, "mi")
-                  + ", "
-                  + getCalendarItemTableName(mbox, "ci")
-                  + " WHERE mi.mailbox_id = ci.mailbox_id AND mi.id = ci.item_id"
-                  + (DebugConfig.disableMailboxGroups ? "" : " AND mi.mailbox_id = ? ")
-                  + startConstraint
-                  + endConstraint
-                  + folderConstraint);
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      if (!startConstraint.isEmpty()) {
-        stmt.setTimestamp(pos++, new Timestamp(start));
-      }
-      if (!endConstraint.isEmpty()) {
-        stmt.setTimestamp(pos++, new Timestamp(end));
-      }
-      stmt.setInt(pos++, folder.getId());
-      rs = stmt.executeQuery();
-      while (rs.next()) {
-        result.add(
-            new CalendarItem.CalendarMetadata(
-                rs.getInt(1),
-                rs.getInt(2),
-                rs.getString(3),
-                rs.getInt(4),
-                rs.getInt(5),
-                rs.getTimestamp(6).getTime(),
-                rs.getTimestamp(7).getTime()));
-      }
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching CalendarItem Metadata for mbox " + mbox.getId(), e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-    return result;
   }
 
   public static class QueryParams {
@@ -5437,7 +3905,7 @@ public class DbMailItem {
         if (buf.length() > 0) {
           buf.append(" AND ");
         }
-        buf.append(Db.getInstance().bitAND("flags", String.valueOf(flagToExclude.toBitmask())))
+        buf.append("flags & " + flagToExclude.toBitmask())
             .append(" != ")
             .append(flagToExclude.toBitmask());
       }
@@ -5456,11 +3924,11 @@ public class DbMailItem {
     }
 
     public String getLimitClause() {
-      if (rowLimit != null && rowLimit != 0 && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
+      if (rowLimit != null && rowLimit != 0) {
         if (offset != null) {
-          return Db.getInstance().limit(offset, rowLimit);
+          return "LIMIT " + offset + "," + rowLimit;
         } else {
-          return Db.getInstance().limit(rowLimit);
+          return DbUtil.limit(rowLimit);
         }
       }
       return "";
@@ -5521,110 +3989,6 @@ public class DbMailItem {
     }
   }
 
-  /**
-   * Returns the ordered ids of items that match the given query parameters
-   *
-   * @return the matching ids in order, or an empty <tt>List</tt>
-   */
-  public static List<Integer> getIdsInOrder(
-      Mailbox mbox, DbConnection conn, QueryParams params, boolean fromDumpster)
-      throws ServiceException {
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    List<Integer> ids = new ArrayList<>();
-    try {
-      // Prepare the statement based on query parameters.
-      StringBuilder buf = new StringBuilder();
-      buf.append("SELECT id FROM ")
-          .append(getMailItemTableName(mbox, fromDumpster))
-          .append(" WHERE ")
-          .append(IN_THIS_MAILBOX_AND);
-      String whereClause = params.getWhereClause();
-      if (!StringUtil.isNullOrEmpty(whereClause)) {
-        buf.append(whereClause);
-      } else {
-        buf.append("1 = 1");
-      }
-      String orderBy = params.getOrderBy();
-      if (!StringUtil.isNullOrEmpty(orderBy)) {
-        buf.append(orderBy);
-      }
-      String limitClause = params.getLimitClause();
-      if (!StringUtil.isNullOrEmpty(limitClause)) {
-        buf.append(" ").append(limitClause);
-      }
-      stmt = conn.prepareStatement(buf.toString());
-
-      // Bind values, execute query, return results.
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        ids.add(rs.getInt(1));
-      }
-      return ids;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("getting ids in order", e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
-  /**
-   * Returns the ordered ids of items that match the given query parameters
-   *
-   * @return the matching ids in order, or an empty <tt>List</tt>
-   */
-  public static List<Pair<Integer, Integer>> getDatesAndIdsInOrder(
-      Mailbox mbox, DbConnection conn, QueryParams params, boolean fromDumpster)
-      throws ServiceException {
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    List<Pair<Integer, Integer>> result = new ArrayList<>();
-    try {
-      // Prepare the statement based on query parameters.
-      StringBuilder buf = new StringBuilder();
-      buf.append("SELECT date,id FROM ")
-          .append(getMailItemTableName(mbox, fromDumpster))
-          .append(" WHERE ")
-          .append(IN_THIS_MAILBOX_AND);
-      String whereClause = params.getWhereClause();
-      if (!StringUtil.isNullOrEmpty(whereClause)) {
-        buf.append(whereClause);
-      } else {
-        buf.append("1 = 1");
-      }
-      String orderBy = params.getOrderBy();
-      if (!StringUtil.isNullOrEmpty(orderBy)) {
-        buf.append(orderBy);
-      }
-      String limitClause = params.getLimitClause();
-      if (!StringUtil.isNullOrEmpty(limitClause)) {
-        buf.append(" ").append(limitClause);
-      }
-      stmt = conn.prepareStatement(buf.toString());
-
-      // Bind values, execute query, return results.
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        result.add(new Pair<>(rs.getInt(1), rs.getInt(2)));
-      }
-      return result;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("getting (change_date,id)s in order", e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
   public static void consistencyCheck(MailItem item, UnderlyingData data, String metadata)
       throws ServiceException {
     if (item.getId() <= 0) {
@@ -5656,7 +4020,7 @@ public class DbMailItem {
             null);
       }
 
-      UnderlyingData dbdata = constructItem(rs, 1);
+      UnderlyingData dbdata = constructItem(rs, 1, false);
       String dbsender = rs.getString(1);
 
       String dataBlobDigest = data.getBlobDigest(), dbdataBlobDigest = dbdata.getBlobDigest();
@@ -5672,7 +4036,7 @@ public class DbMailItem {
       if (data.folderId != dbdata.folderId) {
         failures += " FOLDER_ID";
       }
-      if (StringUtil.equal(data.getPrevFolders(), dbdata.getPrevFolders())) {
+        if (Objects.equals(data.getPrevFolders(), dbdata.getPrevFolders())) {
         failures += " PREV_FOLDERS";
       }
       if (data.indexId != dbdata.indexId) {
@@ -5681,7 +4045,7 @@ public class DbMailItem {
       if (data.imapId != dbdata.imapId) {
         failures += " IMAP_ID";
       }
-      if (!StringUtil.equal(data.locator, dbdata.locator)) {
+        if (!Objects.equals(data.locator, dbdata.locator)) {
         failures += " LOCATOR";
       }
       if (data.date != dbdata.date) {
@@ -5768,10 +4132,7 @@ public class DbMailItem {
       return value;
     }
     String trimmed = value.length() <= max ? value : value.substring(0, max).trim();
-    if (!Db.supports(Db.Capability.NON_BMP_CHARACTERS)) {
-      trimmed = StringUtil.removeSurrogates(trimmed);
-    }
-    return trimmed;
+    return StringUtil.removeSurrogates(trimmed);
   }
 
   /**
@@ -5805,8 +4166,8 @@ public class DbMailItem {
     return result;
   }
 
-  public static String encodeMetadata(String metadata) throws ServiceException {
-    if (Db.supports(Db.Capability.NON_BMP_CHARACTERS) || !StringUtil.containsSurrogates(metadata)) {
+  private static String encodeMetadata(String metadata) throws ServiceException {
+    if (!StringUtil.containsSurrogates(metadata)) {
       return metadata;
     }
 
@@ -5898,7 +4259,7 @@ public class DbMailItem {
   }
 
   /**
-   * Returns the name of the table that stores {@link CalendarItem} data. The table name is
+   * Returns the name of the table that stores {@link com.zimbra.cs.mailbox.Appointment} data. The table name is
    * qualified by the name of the database (e.g. <tt>mailbox1.appointment</tt>).
    */
   public static String getCalendarItemTableName(int mailboxId, int groupId, boolean dumpster) {
@@ -5984,7 +4345,6 @@ public class DbMailItem {
       Folder folder, long messageSyncStart, MailItem.Type type, boolean descending, boolean older)
       throws ServiceException {
     Mailbox mbox = folder.getMailbox();
-    assert Db.supports(Db.Capability.ROW_LEVEL_LOCKING) || Thread.holdsLock(mbox);
 
     TypedIdList result = new TypedIdList();
     DbConnection conn = mbox.getOperationConnection();
@@ -6032,70 +4392,6 @@ public class DbMailItem {
     }
   }
 
-  /**
-   * Return the conversation ids corresponds to messages with given cutoff time.
-   *
-   * @param folder
-   * @param messageSyncStart
-   * @param type
-   * @param descending
-   * @param older
-   * @return
-   * @throws ServiceException
-   */
-  public static TypedIdList listConvItems(
-      Folder folder, long messageSyncStart, MailItem.Type type, boolean descending, boolean older)
-      throws ServiceException {
-    Mailbox mbox = folder.getMailbox();
-    assert Db.supports(Db.Capability.ROW_LEVEL_LOCKING) || Thread.holdsLock(mbox);
-    TypedIdList result = new TypedIdList();
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      if (older) {
-        stmt =
-            conn.prepareStatement(
-                "SELECT parent_id  FROM "
-                    + getMailItemTableName(folder)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + " type = ? AND date < ?"
-                    + " ORDER BY date"
-                    + (descending ? " DESC" : ""));
-      } else {
-        stmt =
-            conn.prepareStatement(
-                "SELECT parent_id  FROM "
-                    + getMailItemTableName(folder)
-                    + " WHERE "
-                    + IN_THIS_MAILBOX_AND
-                    + " type = ? AND date >= ?"
-                    + " ORDER BY date"
-                    + (descending ? " DESC" : ""));
-      }
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setByte(
-          pos++, MailItem.Type.MESSAGE.toByte()); // message's parent_id is always conversation..
-      stmt.setLong(pos++, messageSyncStart);
-      rs = stmt.executeQuery();
-
-      while (rs.next()) {
-        int id = rs.getInt(1);
-        if (id != 0 && !result.contains(id)) {
-          result.add(MailItem.Type.CONVERSATION, id, "");
-        }
-      }
-      return result;
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE("fetching item list for folder " + folder.getId(), e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-  }
-
   private final Mailbox mailbox;
   // The following data are only used for INSERT/UPDATE, not loaded by SELECT.
   private String sender;
@@ -6121,122 +4417,6 @@ public class DbMailItem {
   }
 
   /**
-   * Populate the uuid column in mail_item and mail_item_dumpster tables with unique UUID values.
-   * Only the rows for item types that support UUID will be updated. This method is not atomic, as
-   * the updates are committed in batches. It is safe to call this method repeatedly until it
-   * succeeds.
-   *
-   * @param mbox
-   * @param reassignExisting if false, only update rows that have uuid=null; if true, clear uuid
-   *     from all rows first, then populate with new values
-   */
-  public static void assignUuids(Mailbox mbox, boolean reassignExisting) throws ServiceException {
-    // uuid is needed for Octopus types only: folder, mountpoint, document, comment, link
-    // (also including search folder and deprecated wiki because they are sub-types of folder and
-    // document)
-    String types = "type IN (1, 2, 8, 13, 14, 17, 18)";
-    // mail_item and mail_item_dumpster tables
-    String[] tables;
-    if (Db.supports(Db.Capability.DUMPSTER_TABLES)) {
-      tables =
-          new String[] {
-            DbMailItem.getMailItemTableName(mbox, false),
-            DbMailItem.getMailItemTableName(mbox, true)
-          };
-    } else {
-      tables = new String[] {DbMailItem.getMailItemTableName(mbox, false)};
-    }
-    DbConnection conn = null;
-    try {
-      conn = DbPool.getConnection(mbox);
-      if (reassignExisting) {
-        for (String table : tables) {
-          PreparedStatement clear = null;
-          try {
-            clear =
-                conn.prepareStatement(
-                    "UPDATE "
-                        + table
-                        + " SET uuid = NULL"
-                        + " WHERE "
-                        + DbMailItem.IN_THIS_MAILBOX_AND
-                        + " uuid IS NOT NULL");
-            DbMailItem.setMailboxId(clear, mbox, 1);
-            clear.execute();
-            conn.commit();
-          } catch (SQLException e) {
-            throw ServiceException.FAILURE("error while clearing existing uuid values", e);
-          } finally {
-            conn.closeQuietly(clear);
-          }
-        }
-      }
-      for (String table : tables) {
-        boolean done = false;
-        int batchSize = 1000;
-        while (!done) {
-          // Fetch a batch of items that don't have UUID.
-          PreparedStatement stmt = null;
-          ResultSet rs = null;
-          List<Integer> ids = new ArrayList<>(batchSize);
-          try {
-            stmt =
-                conn.prepareStatement(
-                    "SELECT id FROM "
-                        + table
-                        + " WHERE "
-                        + DbMailItem.IN_THIS_MAILBOX_AND
-                        + types
-                        + " AND uuid IS NULL LIMIT ?");
-            int pos = DbMailItem.setMailboxId(stmt, mbox, 1);
-            stmt.setInt(pos, batchSize);
-            rs = stmt.executeQuery();
-            while (rs.next()) {
-              ids.add(rs.getInt(1));
-            }
-          } catch (SQLException e) {
-            throw ServiceException.FAILURE("error while fetching rows with missing uuid", e);
-          } finally {
-            conn.closeQuietly(rs);
-            conn.closeQuietly(stmt);
-          }
-          // Set UUID one item at a time.
-          for (int id : ids) {
-            PreparedStatement update = null;
-            try {
-              update =
-                  conn.prepareStatement(
-                      "UPDATE "
-                          + table
-                          + " SET uuid = ?"
-                          + " WHERE "
-                          + DbMailItem.IN_THIS_MAILBOX_AND
-                          + " id = ?");
-              int pos = 1;
-              update.setString(pos++, UUIDUtil.generateUUID());
-              pos = DbMailItem.setMailboxId(update, mbox, pos);
-              update.setInt(pos, id);
-              update.execute();
-            } catch (SQLException e) {
-              throw ServiceException.FAILURE("error while setting uuid for item " + id, e);
-            } finally {
-              conn.closeQuietly(update);
-            }
-          }
-          // Commit the batch.  We don't need overall atomicity for this upgrade.
-          conn.commit();
-          done = ids.isEmpty();
-        }
-      }
-    } catch (ServiceException e) {
-      DbPool.quietRollback(conn);
-      throw e;
-    } finally {
-      DbPool.quietClose(conn);
-    }
-  }
-
-  /**
    * Finds mail items with deleted flag (\Deleted)
    *
    * @param mbox Object of Mailbox
@@ -6258,7 +4438,7 @@ public class DbMailItem {
                   + " WHERE "
                   + IN_THIS_MAILBOX_AND
                   + " change_date < ? AND "
-                  + Db.getInstance().bitAND("flags", String.valueOf(Flag.BITMASK_DELETED))
+                  + "flags & " + Flag.BITMASK_DELETED
                   + " = "
                   + Flag.BITMASK_DELETED
                   + " limit "
@@ -6277,38 +4457,6 @@ public class DbMailItem {
       DbPool.quietClose(conn);
     }
     return imapDeletedItems;
-  }
-
-  public static Map<Integer, Integer> getDumpsterItemAndFolderId(Mailbox mbox, int lastSync)
-      throws ServiceException {
-    Map<Integer, Integer> id2folderMap = new HashMap<>();
-    DbConnection conn = mbox.getOperationConnection();
-    PreparedStatement stmt = null;
-    ResultSet rs = null;
-    try {
-      stmt =
-          conn.prepareStatement(
-              "SELECT id, folder_id FROM "
-                  + getMailItemTableName(mbox, true)
-                  + " WHERE "
-                  + IN_THIS_MAILBOX_AND
-                  + "change_date > ? ");
-      Db.getInstance().enableStreaming(stmt);
-      int pos = 1;
-      pos = setMailboxId(stmt, mbox, pos);
-      stmt.setLong(pos++, lastSync);
-      rs = stmt.executeQuery();
-      while (rs.next()) {
-        id2folderMap.put(rs.getInt(CI_ID), rs.getInt(CI_DUMPSTER_FOLDER_ID));
-      }
-    } catch (SQLException e) {
-      throw ServiceException.FAILURE(
-          "fetching item and folder Id from mail_item_dumpster since modseq: " + lastSync, e);
-    } finally {
-      DbPool.closeResults(rs);
-      DbPool.closeStatement(stmt);
-    }
-    return id2folderMap;
   }
 
   public static void setPreviousFolder(Mailbox mbox, int id, String prevFolders)
@@ -6331,7 +4479,7 @@ public class DbMailItem {
       stmt.executeUpdate();
     } catch (SQLException e) {
       // catch item_id uniqueness constraint violation and return failure
-      if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+      if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
         throw MailServiceException.ALREADY_EXISTS(id, e);
       } else {
         throw ServiceException.FAILURE("writing new folder data for item " + id, e);

@@ -205,6 +205,10 @@ public class Auth extends AccountDocumentHandler {
     }
     authCtxt.put(Provisioning.AUTH_MODE_KEY, mode);
 
+    if (password == null && recoveryCode == null && preAuthEl == null) {
+      throw ServiceException.INVALID_REQUEST("must specify " + AccountConstants.E_PASSWORD, null);
+    }
+
     if (acct == null) {
       // try LAZY auto provision if it is enabled
       if (acctBy == AccountBy.name || acctBy == AccountBy.krb5Principal) {
@@ -264,8 +268,6 @@ public class Auth extends AccountDocumentHandler {
         expires = preAuthEl.getAttributeLong(AccountConstants.A_EXPIRES, 0);
         String preAuth = preAuthEl.getTextTrim();
         prov.preAuthAccount(acct, acctValue, acctByStr, timestamp, expires, preAuth, authCtxt);
-      } else {
-        throw ServiceException.INVALID_REQUEST("must specify " + AccountConstants.E_PASSWORD, null);
       }
     }
 
@@ -297,7 +299,7 @@ public class Auth extends AccountDocumentHandler {
       ZimbraLog.account.debug("jwt token type not supported with auth element");
       return Boolean.FALSE;
     }
-    if (jwtElem != null && authElem == null && !TokenType.JWT.equals(tokenType)) {
+    if (jwtElem != null && !TokenType.JWT.equals(tokenType)) {
       ZimbraLog.account.debug("auth token type not supported with jwt element");
       return Boolean.FALSE;
     }

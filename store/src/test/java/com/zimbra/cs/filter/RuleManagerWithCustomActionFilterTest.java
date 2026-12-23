@@ -14,14 +14,14 @@ import com.zimbra.cs.extension.ExtensionTestUtil;
 import com.zimbra.cs.extension.ExtensionUtil;
 import com.zimbra.cs.mailbox.DeliveryContext;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.MailboxTestUtil;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mime.ParsedMessage;
 import com.zimbra.cs.service.util.ItemId;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.List;
 import org.apache.jsieve.SieveFactory;
@@ -36,7 +36,6 @@ import org.junit.jupiter.api.Test;
  */
 public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuite {
 
-	private static SieveFactory original_sf;
 	private static Account account;
 	public String testName;
 
@@ -44,7 +43,6 @@ public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuit
 	public static void init() throws Exception {
 
 		// keep original sieve factory
-		original_sf = RuleManager.getSieveFactory();
 
 		ExtensionTestUtil.init();
 
@@ -88,14 +86,7 @@ public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuit
 		JsieveConfigMapHandler.registerCommand("discard", "com.zimbra.cs.filter.jsieve.Discard");
 		JsieveConfigMapHandler.registerCommand("tag", "com.zimbra.cs.filter.jsieve.Tag");
 
-		// set original sieve factory back
-		Method method = RuleManager.class.getDeclaredMethod("createSieveFactory");
-		method.setAccessible(true);
-
-		Field field = RuleManager.class.getDeclaredField("SIEVE_FACTORY");
-		field.setAccessible(true);
-
-		field.set(RuleManager.class, original_sf);
+		RuleManager.reloadSieveFactory();
 
 		// inactivate custom action extension for just in case
 		// ZimbraExtension discard_ext = ExtensionUtil.getExtension("discard");
@@ -113,14 +104,7 @@ public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuit
 		JsieveConfigMapHandler.registerCommand("discard", "com.zimbra.extensions.DummyCustomDiscard");
 		JsieveConfigMapHandler.registerCommand("tag", "com.zimbra.cs.filter.jsieve.Tag");
 
-		// recreate sieve factory
-		Method method = RuleManager.class.getDeclaredMethod("createSieveFactory");
-		method.setAccessible(true);
-
-		Field field = RuleManager.class.getDeclaredField("SIEVE_FACTORY");
-		field.setAccessible(true);
-
-		field.set(RuleManager.class, method.invoke(RuleManager.class));
+		RuleManager.reloadSieveFactory();
 
 		// make sure the registrations
 		AbstractActionCommand ext = (AbstractActionCommand) ExtensionUtil.getExtension("discard");
@@ -144,8 +128,8 @@ public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuit
 						Mailbox.ID_FOLDER_INBOX,
 						true);
 		assertEquals(1, ids.size());
-		Message msg = mbox.getMessageById(null, ids.get(0).getId());
-		assertEquals("Inbox", mbox.getFolderById(null, msg.getFolderId()).getName());
+		Message msg = new MailboxMail(mbox).getMessageById(null, ids.get(0).getId());
+		assertEquals("Inbox", new MailboxFolders(mbox).getFolderById(null, msg.getFolderId()).getName());
 		assertArrayEquals(new String[]{"socialcast", "priority"}, msg.getTags());
 	}
 
@@ -160,14 +144,7 @@ public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuit
 		JsieveConfigMapHandler.registerCommand("discard", "com.zimbra.extensions.DummyCustomDiscard");
 		JsieveConfigMapHandler.registerCommand("tag", "com.zimbra.extensions.DummyCustomTag");
 
-		// recreate sieve factory
-		Method method = RuleManager.class.getDeclaredMethod("createSieveFactory");
-		method.setAccessible(true);
-
-		Field field = RuleManager.class.getDeclaredField("SIEVE_FACTORY");
-		field.setAccessible(true);
-
-		field.set(RuleManager.class, method.invoke(RuleManager.class));
+		RuleManager.reloadSieveFactory();
 
 		// make sure the registrations
 		AbstractActionCommand discard_ext =
@@ -196,7 +173,7 @@ public final class RuleManagerWithCustomActionFilterTest extends MailboxTestSuit
 						Mailbox.ID_FOLDER_INBOX,
 						true);
 		assertEquals(1, ids.size());
-		Message msg = mbox.getMessageById(null, ids.get(0).getId());
+		Message msg = new MailboxMail(mbox).getMessageById(null, ids.get(0).getId());
 		assertArrayEquals(new String[]{"zimbra", "priority"}, msg.getTags());
 
 		// inactivate custom tag action extension for just in case this test would be executed

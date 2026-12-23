@@ -13,8 +13,8 @@ import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.GuestAccount;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.mailbox.Appointment;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.service.mail.ToXML;
@@ -22,6 +22,7 @@ import com.zimbra.soap.ZimbraSoapContext;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 
 public class FreeBusyQuery {
@@ -128,30 +129,17 @@ public class FreeBusyQuery {
           else octxt = new OperationContext(GuestAccount.ANONYMOUS_ACCT);
           Appointment exAppt = null;
           if (mExApptUid != null) {
-            CalendarItem ci = mbox.getCalendarItemByUid(octxt, mExApptUid);
+            Appointment ci = new MailboxCalendar(mbox).getCalendarItemByUid(octxt, mExApptUid);
             if (ci instanceof Appointment) exAppt = (Appointment) ci;
           }
-          local.add(mbox.getFreeBusy(octxt, id, mStart, mEnd, folder, exAppt));
+          local.add(new MailboxCalendar(mbox).getFreeBusy(octxt, id, mStart, mEnd, folder, exAppt));
         } else {
-          remote.addFreeBusyRequest(mRequestor, acct, id, mStart, mEnd, folder);
+          remote.addFreeBusyRequest(acct, id, folder);
         }
       } catch (ServiceException e) {
         ZimbraLog.fb.error("cannot get free/busy for " + id, e);
       }
     }
-  }
-
-  private int getHopcount() {
-    int hopcount = -1;
-    String hopcountStr = mReq.getHeader("X-ZIMBRA-FREEBUSY-HOPCOUNT");
-    if (hopcountStr != null) {
-      try {
-        hopcount = Integer.parseInt(hopcountStr);
-      } catch (NumberFormatException nfe) {
-        // ignore
-      }
-    }
-    return hopcount;
   }
 
   public Collection<FreeBusy> getResults() {
@@ -162,10 +150,7 @@ public class FreeBusyQuery {
     prepareRequests(fbList, remote, external);
 
     fbList.addAll(remote.getResults());
-    if (external.size() > 0)
-      fbList.addAll(
-          FreeBusyProvider.getRemoteFreeBusy(
-              mRequestor, external, mStart, mEnd, CALENDAR_FOLDER_ALL, getHopcount()));
+    fbList.addAll(noDataFor(external));
     return fbList;
   }
 
@@ -178,8 +163,10 @@ public class FreeBusyQuery {
 
     for (FreeBusy fb : fbList) ToXML.encodeFreeBusy(response, fb);
     remote.addResults(response);
-    if (external.size() > 0)
-      FreeBusyProvider.getRemoteFreeBusy(
-          mRequestor, response, external, mStart, mEnd, CALENDAR_FOLDER_ALL, getHopcount());
+    for (FreeBusy fb : noDataFor(external)) ToXML.encodeFreeBusy(response, fb);
+  }
+
+  private List<FreeBusy> noDataFor(List<String> external) {
+    return external.stream().map(id -> FreeBusy.nodataFreeBusy(id, mStart, mEnd)).toList();
   }
 }

@@ -5,10 +5,10 @@
 
 package com.zimbra.client;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
-
-import org.json.JSONException;
 
 import com.zimbra.client.event.ZModifyEvent;
 import com.zimbra.client.event.ZModifyMessageEvent;
@@ -83,30 +83,22 @@ public class ZMessageHit implements ZImapSearchHit {
         return mId;
     }
 
-    public boolean getContentMatched() {
-        return mContentMatched;
-    }
-
-    public boolean getIsInvite() {
-        return mIsInvite;
-    }
-
-    @Override
-    public ZJSONObject toZJSONObject() throws JSONException {
-        ZJSONObject zjo = new ZJSONObject();
-        zjo.put("id", mId);
-        zjo.put("conversationId", mConvId);
-        zjo.put("flags", mFlags);
+	@Override
+    public ObjectNode toObjectNode() {
+        ObjectNode zjo = JsonNodeFactory.instance.objectNode();
+        if (mId != null) zjo.put("id", mId);
+        if (mConvId != null) zjo.put("conversationId", mConvId);
+        if (mFlags != null) zjo.put("flags", mFlags);
         zjo.put("isInvite", mIsInvite);
-        zjo.put("fragment", mFragment);
-        zjo.put("subject", mSubject);
+        if (mFragment != null) zjo.put("fragment", mFragment);
+        if (mSubject != null) zjo.put("subject", mSubject);
         zjo.put("date", mDate);
         zjo.put("size", mSize);
-        zjo.put("sender", mSender);
-        zjo.put("sortField", mSortField);
-        zjo.putList("mimePartHits", mMimePartHits);
-        zjo.put("addresses", mAddresses);
-        zjo.put("message", mMessage);
+        if (mSender != null) zjo.set("sender", mSender.toObjectNode());
+        if (mSortField != null) zjo.put("sortField", mSortField);
+        ZObjectNode.putList(zjo, "mimePartHits", mMimePartHits);
+        ZObjectNode.put(zjo, "addresses", mAddresses);
+        if (mMessage != null) zjo.set("message", mMessage.toObjectNode());
         return zjo;
     }
 
@@ -115,23 +107,11 @@ public class ZMessageHit implements ZImapSearchHit {
         return String.format("[ZMessageHit %s]", mId);
     }
 
-    public String dump() {
-        return ZJSONObject.toString(this);
-    }
-
-    public String getFlags() {
-        return mFlags;
-    }
-
-    public long getDate() {
+	public long getDate() {
         return mDate;
     }
 
-    public String getFragment() {
-        return mFragment;
-    }
-
-    @Override
+	@Override
     public String getSortField() {
         return mSortField;
     }
@@ -140,91 +120,12 @@ public class ZMessageHit implements ZImapSearchHit {
         return mSubject;
     }
 
-    public String getTagIds() {
-        return mTags;
-    }
-
-    public String getConversationId() {
-        return mConvId;
-    }
-
-    public List<String> getMimePartHits() {
-        return mMimePartHits;
-    }
-
-    public ZMessage getMessage() {
+	public ZMessage getMessage() {
         return mMessage;
     }
 
-    public List<ZEmailAddress> getAddresses() {
-        return mAddresses;
-    }
-
-    public ZEmailAddress getSender() {
+	public ZEmailAddress getSender() {
         return mSender;
-    }
-
-    public long getSize() {
-        return mSize;
-    }
-
-    public boolean hasFlags() {
-        return mFlags != null && mFlags.length() > 0;
-    }
-
-    public boolean hasTags() {
-        return mTags != null && mTags.length() > 0;
-    }
-    public boolean hasAttachment() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.ATTACHED.getFlagChar()) != -1;
-    }
-
-    public boolean isDeleted() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.DELETED.getFlagChar()) != -1;
-    }
-
-    public boolean isDraft() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.DRAFT.getFlagChar()) != -1;
-    }
-
-    public boolean isFlagged() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.FLAGGED.getFlagChar()) != -1;
-    }
-
-    public boolean isHighPriority() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.HIGH_PRIORITY.getFlagChar()) != -1;
-    }
-
-    public boolean isLowPriority() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.LOW_PRIORITY.getFlagChar()) != -1;
-    }
-
-    public boolean isForwarded() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.FORWARDED.getFlagChar()) != -1;
-    }
-
-    public boolean isNotificationSent() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.NOTIFIED.getFlagChar()) != -1;
-    }
-
-    public boolean isRepliedTo() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.REPLIED.getFlagChar()) != -1;
-    }
-
-    public boolean isSentByMe() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.FROM_ME.getFlagChar()) != -1;
-    }
-
-    public boolean isUnread() {
-        return hasFlags() && mFlags.indexOf(ZMessage.Flag.UNREAD.getFlagChar()) != -1;
-    }
-
-    public String getFolderId() {
-        return mFolderId;
-    }
-
-    public long getAutoSendTime() {
-        return mAutoSendTime;
     }
 
     @Override

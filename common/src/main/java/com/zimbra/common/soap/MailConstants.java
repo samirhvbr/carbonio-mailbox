@@ -48,8 +48,6 @@ public final class MailConstants {
 
   public static final String E_NO_OP_REQUEST = "NoOpRequest";
   public static final String E_NO_OP_RESPONSE = "NoOpResponse";
-  public static final String E_GENERATE_UUID_REQUEST = "GenerateUUIDRequest";
-  public static final String E_GENERATE_UUID_RESPONSE = "GenerateUUIDResponse";
   public static final String E_SEARCH_REQUEST = "SearchRequest";
   public static final String E_SEARCH_RESPONSE = "SearchResponse";
   public static final String E_SEARCH_CONV_REQUEST = "SearchConvRequest";
@@ -84,8 +82,6 @@ public final class MailConstants {
   public static final String E_MSG_ACTION_RESPONSE = "MsgActionResponse";
   public static final String E_SEND_MSG_REQUEST = "SendMsgRequest";
   public static final String E_SEND_MSG_RESPONSE = "SendMsgResponse";
-  public static final String E_SEND_SECURE_MSG_REQUEST = "SendSecureMsgRequest";
-  public static final String E_SEND_SECURE_MSG_RESPONSE = "SendSecureMsgResponse";
   public static final String E_SEND_REPORT_REQUEST = "SendDeliveryReportRequest";
   public static final String E_SEND_REPORT_RESPONSE = "SendDeliveryReportResponse";
   public static final String E_SEND_SHARE_NOTIFICATION_REQUEST = "SendShareNotificationRequest";
@@ -126,10 +122,6 @@ public final class MailConstants {
   public static final String E_MODIFY_CONTACT_RESPONSE = "ModifyContactResponse";
   public static final String E_GET_CONTACTS_REQUEST = "GetContactsRequest";
   public static final String E_GET_CONTACTS_RESPONSE = "GetContactsResponse";
-  public static final String E_GET_CONTACT_BACKUP_LIST_REQUEST = "GetContactBackupListRequest";
-  public static final String E_GET_CONTACT_BACKUP_LIST_RESPONSE = "GetContactBackupListResponse";
-  public static final String E_BACKUPS = "backups";
-  public static final String E_BACKUP = "backup";
   public static final String E_IMPORT_CONTACTS_REQUEST = "ImportContactsRequest";
   public static final String E_IMPORT_CONTACTS_RESPONSE = "ImportContactsResponse";
   public static final String E_EXPORT_CONTACTS_REQUEST = "ExportContactsRequest";
@@ -138,10 +130,6 @@ public final class MailConstants {
   public static final String E_CONTACT_ACTION_RESPONSE = "ContactActionResponse";
   public static final String E_SYNC_REQUEST = "SyncRequest";
   public static final String E_SYNC_RESPONSE = "SyncResponse";
-  public static final String E_GET_RULES_REQUEST = "GetRulesRequest";
-  public static final String E_GET_RULES_RESPONSE = "GetRulesResponse";
-  public static final String E_SAVE_RULES_REQUEST = "SaveRulesRequest";
-  public static final String E_SAVE_RULES_RESPONSE = "SaveRulesResponse";
   public static final String E_GET_FILTER_RULES_REQUEST = "GetFilterRulesRequest";
   public static final String E_GET_FILTER_RULES_RESPONSE = "GetFilterRulesResponse";
   public static final String E_MODIFY_FILTER_RULES_REQUEST = "ModifyFilterRulesRequest";
@@ -159,7 +147,6 @@ public final class MailConstants {
       "ApplyOutgoingFilterRulesRequest";
   public static final String E_APPLY_OUTGOING_FILTER_RULES_RESPONSE =
       "ApplyOutgoingFilterRulesResponse";
-  public static final String E_GET_APPT_SUMMARIES_REQUEST = "GetApptSummariesRequest";
   public static final String E_GET_APPOINTMENT_REQUEST = "GetAppointmentRequest";
   public static final String E_SET_APPOINTMENT_REQUEST = "SetAppointmentRequest";
   public static final String E_CREATE_APPOINTMENT_REQUEST = "CreateAppointmentRequest";
@@ -175,8 +162,6 @@ public final class MailConstants {
   public static final String E_CANCEL_APPOINTMENT_REQUEST = "CancelAppointmentRequest";
   public static final String E_FORWARD_APPOINTMENT_REQUEST = "ForwardAppointmentRequest";
   public static final String E_FORWARD_APPOINTMENT_RESPONSE = "ForwardAppointmentResponse";
-  public static final String E_FORWARD_APPOINTMENT_INVITE_REQUEST =
-      "ForwardAppointmentInviteRequest";
   public static final String E_ADD_APPOINTMENT_INVITE_REQUEST = "AddAppointmentInviteRequest";
   public static final String E_ADD_APPOINTMENT_INVITE_RESPONSE = "AddAppointmentInviteResponse";
   public static final String E_COUNTER_APPOINTMENT_REQUEST = "CounterAppointmentRequest";
@@ -187,24 +172,14 @@ public final class MailConstants {
       "DeclineCounterAppointmentResponse";
   public static final String E_IMPORT_APPOINTMENTS_REQUEST = "ImportAppointmentsRequest";
   public static final String E_IMPORT_APPOINTMENTS_RESPONSE = "ImportAppointmentsResponse";
-  public static final String E_GET_CALITEM_SUMMARIES_REQUEST = "GetCalendarItemSummariesRequest";
   public static final String E_SEND_INVITE_REPLY_REQUEST = "SendInviteReplyRequest";
   public static final String E_ICAL_REPLY_REQUEST = "ICalReplyRequest";
   public static final String E_GET_FREE_BUSY_REQUEST = "GetFreeBusyRequest";
   public static final String E_GET_FREE_BUSY_RESPONSE = "GetFreeBusyResponse";
   public static final String E_GET_WORKING_HOURS_REQUEST = "GetWorkingHoursRequest";
-  public static final String E_GET_ICAL_REQUEST = "GetICalRequest";
-  public static final String E_ANNOUNCE_ORGANIZER_CHANGE_REQUEST = "AnnounceOrganizerChangeRequest";
   public static final String E_DISMISS_CALITEM_ALARM_REQUEST = "DismissCalendarItemAlarmRequest";
   public static final String E_SNOOZE_CALITEM_ALARM_REQUEST = "SnoozeCalendarItemAlarmRequest";
   public static final String E_GET_MINI_CAL_REQUEST = "GetMiniCalRequest";
-  public static final String E_GET_RECUR_REQUEST = "GetRecurRequest";
-  public static final String E_EXPAND_RECUR_REQUEST = "ExpandRecurRequest";
-  public static final String E_CHECK_RECUR_CONFLICTS_REQUEST = "CheckRecurConflictsRequest";
-  public static final String E_GET_SPELL_DICTIONARIES_REQUEST = "GetSpellDictionariesRequest";
-  public static final String E_GET_SPELL_DICTIONARIES_RESPONSE = "GetSpellDictionariesResponse";
-  public static final String E_CHECK_SPELLING_REQUEST = "CheckSpellingRequest";
-  public static final String E_CHECK_SPELLING_RESPONSE = "CheckSpellingResponse";
   public static final String E_CREATE_DATA_SOURCE_REQUEST = "CreateDataSourceRequest";
   public static final String E_CREATE_DATA_SOURCE_RESPONSE = "CreateDataSourceResponse";
   public static final String E_GET_DATA_SOURCES_REQUEST = "GetDataSourcesRequest";
@@ -225,14 +200,6 @@ public final class MailConstants {
   public static final String E_WAIT_SET_RESPONSE = "WaitSetResponse";
   public static final String E_DESTROY_WAIT_SET_REQUEST = "DestroyWaitSetRequest";
   public static final String E_DESTROY_WAIT_SET_RESPONSE = "DestroyWaitSetResponse";
-  public static final String E_GET_PERMISSION_REQUEST = "GetPermissionRequest";
-  public static final String E_GET_PERMISSION_RESPONSE = "GetPermissionResponse";
-  public static final String E_CHECK_PERMISSION_REQUEST = "CheckPermissionRequest";
-  public static final String E_CHECK_PERMISSION_RESPONSE = "CheckPermissionResponse";
-  public static final String E_GRANT_PERMISSION_REQUEST = "GrantPermissionRequest";
-  public static final String E_GRANT_PERMISSION_RESPONSE = "GrantPermissionResponse";
-  public static final String E_REVOKE_PERMISSION_REQUEST = "RevokePermissionRequest";
-  public static final String E_REVOKE_PERMISSION_RESPONSE = "RevokePermissionResponse";
   public static final String E_GET_EFFECTIVE_FOLDER_PERMS_REQUEST =
       "GetEffectiveFolderPermsRequest";
   public static final String E_GET_EFFECTIVE_FOLDER_PERMS_RESPONSE =
@@ -243,8 +210,6 @@ public final class MailConstants {
   public static final String E_FULL_AUTO_COMPLETE_REQUEST = "FullAutocompleteRequest";
   public static final String E_FULL_AUTO_COMPLETE_RESPONSE = "FullAutocompleteResponse";
 
-  public static final String E_RANKING_ACTION_REQUEST = "RankingActionRequest";
-  public static final String E_RANKING_ACTION_RESPONSE = "RankingActionResponse";
   public static final String E_GET_SHARE_NOTIFICATIONS_REQUEST = "GetShareNotificationsRequest";
   public static final String E_GET_SHARE_NOTIFICATIONS_RESPONSE = "GetShareNotificationsResponse";
   public static final String E_GET_DATA_SOURCE_USAGE_REQUEST = "GetDataSourceUsageRequest";
@@ -299,8 +264,6 @@ public final class MailConstants {
   public static final QName NO_OP_RESPONSE = QName.get(E_NO_OP_RESPONSE, NAMESPACE);
 
   // UUID generation
-  public static final QName GENERATE_UUID_REQUEST = QName.get(E_GENERATE_UUID_REQUEST, NAMESPACE);
-  public static final QName GENERATE_UUID_RESPONSE = QName.get(E_GENERATE_UUID_RESPONSE, NAMESPACE);
 
   // searching
   public static final QName SEARCH_REQUEST = QName.get(E_SEARCH_REQUEST, NAMESPACE);
@@ -354,8 +317,6 @@ public final class MailConstants {
   //   SendMsg/AddMsg/SaveDraft
   public static final QName SEND_MSG_REQUEST = QName.get(E_SEND_MSG_REQUEST, NAMESPACE);
   public static final QName SEND_MSG_RESPONSE = QName.get(E_SEND_MSG_RESPONSE, NAMESPACE);
-  public static final QName SEND_SECURE_MSG_REQUEST = QName.get(E_SEND_SECURE_MSG_REQUEST, NAMESPACE);
-  public static final QName SEND_SECURE_MSG_RESPONSE = QName.get(E_SEND_SECURE_MSG_RESPONSE, NAMESPACE);
   public static final QName SEND_REPORT_REQUEST = QName.get(E_SEND_REPORT_REQUEST, NAMESPACE);
   public static final QName SEND_REPORT_RESPONSE = QName.get(E_SEND_REPORT_RESPONSE, NAMESPACE);
   public static final QName SEND_SHARE_NOTIFICATION_REQUEST =
@@ -419,19 +380,11 @@ public final class MailConstants {
   public static final QName GET_CONTACTS_RESPONSE = QName.get(E_GET_CONTACTS_RESPONSE, NAMESPACE);
   public static final QName IMPORT_CONTACTS_REQUEST =
       QName.get(E_IMPORT_CONTACTS_REQUEST, NAMESPACE);
-  public static final QName IMPORT_CONTACTS_RESPONSE =
-      QName.get(E_IMPORT_CONTACTS_RESPONSE, NAMESPACE);
   public static final QName EXPORT_CONTACTS_REQUEST =
       QName.get(E_EXPORT_CONTACTS_REQUEST, NAMESPACE);
-  public static final QName EXPORT_CONTACTS_RESPONSE =
-      QName.get(E_EXPORT_CONTACTS_RESPONSE, NAMESPACE);
   public static final QName CONTACT_ACTION_REQUEST = QName.get(E_CONTACT_ACTION_REQUEST, NAMESPACE);
   public static final QName CONTACT_ACTION_RESPONSE =
       QName.get(E_CONTACT_ACTION_RESPONSE, NAMESPACE);
-  public static final QName GET_CONTACT_BACKUP_LIST_REQUEST =
-      QName.get(E_GET_CONTACT_BACKUP_LIST_REQUEST, NAMESPACE);
-  public static final QName GET_CONTACT_BACKUP_LIST_RESPONSE =
-      QName.get(E_GET_CONTACT_BACKUP_LIST_RESPONSE, NAMESPACE);
 
   // sync for Outlook
   public static final QName SYNC_REQUEST = QName.get(E_SYNC_REQUEST, NAMESPACE);
@@ -444,20 +397,14 @@ public final class MailConstants {
       QName.get(E_GET_FILTER_RULES_RESPONSE, NAMESPACE);
   public static final QName MODIFY_FILTER_RULES_REQUEST =
       QName.get(E_MODIFY_FILTER_RULES_REQUEST, NAMESPACE);
-  public static final QName MODIFY_FILTER_RULES_RESPONSE =
-      QName.get(E_MODIFY_FILTER_RULES_RESPONSE, NAMESPACE);
   public static final QName APPLY_FILTER_RULES_REQUEST =
       QName.get(E_APPLY_FILTER_RULES_REQUEST, NAMESPACE);
   public static final QName APPLY_FILTER_RULES_RESPONSE =
       QName.get(E_APPLY_FILTER_RULES_RESPONSE, NAMESPACE);
   public static final QName GET_OUTGOING_FILTER_RULES_REQUEST =
       QName.get(E_GET_OUTGOING_FILTER_RULES_REQUEST, NAMESPACE);
-  public static final QName GET_OUTGOING_FILTER_RULES_RESPONSE =
-      QName.get(E_GET_OUTGOING_FILTER_RULES_RESPONSE, NAMESPACE);
   public static final QName MODIFY_OUTGOING_FILTER_RULES_REQUEST =
       QName.get(E_MODIFY_OUTGOING_FILTER_RULES_REQUEST, NAMESPACE);
-  public static final QName MODIFY_OUTGOING_FILTER_RULES_RESPONSE =
-      QName.get(E_MODIFY_OUTGOING_FILTER_RULES_RESPONSE, NAMESPACE);
   public static final QName APPLY_OUTGOING_FILTER_RULES_REQUEST =
       QName.get(E_APPLY_OUTGOING_FILTER_RULES_REQUEST, NAMESPACE);
   public static final QName APPLY_OUTGOING_FILTER_RULES_RESPONSE =
@@ -491,8 +438,6 @@ public final class MailConstants {
   public static final QName EMPTY_CALENDAR_TRASH_RESPONSE =
           QName.get(E_EMPTY_CALENDAR_TRASH_RESPONSE, NAMESPACE);
 
-  public static final QName GET_APPT_SUMMARIES_REQUEST =
-      QName.get(E_GET_APPT_SUMMARIES_REQUEST, NAMESPACE);
   public static final QName GET_APPOINTMENT_REQUEST =
       QName.get(E_GET_APPOINTMENT_REQUEST, NAMESPACE);
   public static final QName SET_APPOINTMENT_REQUEST =
@@ -514,27 +459,17 @@ public final class MailConstants {
       QName.get(E_CANCEL_APPOINTMENT_REQUEST, NAMESPACE);
   public static final QName FORWARD_APPOINTMENT_REQUEST =
       QName.get(E_FORWARD_APPOINTMENT_REQUEST, NAMESPACE);
-  public static final QName FORWARD_APPOINTMENT_INVITE_REQUEST =
-      QName.get(E_FORWARD_APPOINTMENT_INVITE_REQUEST, NAMESPACE);
   public static final QName ADD_APPOINTMENT_INVITE_REQUEST =
       QName.get(E_ADD_APPOINTMENT_INVITE_REQUEST, NAMESPACE);
-  public static final QName ADD_APPOINTMENT_INVITE_RESPONSE =
-      QName.get(E_ADD_APPOINTMENT_INVITE_RESPONSE, NAMESPACE);
   public static final QName COUNTER_APPOINTMENT_REQUEST =
       QName.get(E_COUNTER_APPOINTMENT_REQUEST, NAMESPACE);
-  public static final QName COUNTER_APPOINTMENT_RESPONSE =
-      QName.get(E_COUNTER_APPOINTMENT_RESPONSE, NAMESPACE);
   public static final QName DECLINE_COUNTER_APPOINTMENT_REQUEST =
       QName.get(E_DECLINE_COUNTER_APPOINTMENT_REQUEST, NAMESPACE);
-  public static final QName DECLINE_COUNTER_APPOINTMENT_RESPONSE =
-      QName.get(E_DECLINE_COUNTER_APPOINTMENT_RESPONSE, NAMESPACE);
   public static final QName IMPORT_APPOINTMENTS_REQUEST =
       QName.get(E_IMPORT_APPOINTMENTS_REQUEST, NAMESPACE);
   public static final QName IMPORT_APPOINTMENTS_RESPONSE =
       QName.get(E_IMPORT_APPOINTMENTS_RESPONSE, NAMESPACE);
 
-  public static final QName GET_CALITEM_SUMMARIES_REQUEST =
-      QName.get(E_GET_CALITEM_SUMMARIES_REQUEST, NAMESPACE);
 
   //    public static final QName GET_CALITEM_REQUEST = QName.get("GetCalendarItemRequest",
   // NAMESPACE);
@@ -553,32 +488,14 @@ public final class MailConstants {
       QName.get(E_SEND_INVITE_REPLY_REQUEST, NAMESPACE);
   public static final QName ICAL_REPLY_REQUEST = QName.get(E_ICAL_REPLY_REQUEST, NAMESPACE);
   public static final QName GET_FREE_BUSY_REQUEST = QName.get(E_GET_FREE_BUSY_REQUEST, NAMESPACE);
-  public static final QName GET_FREE_BUSY_RESPONSE = QName.get(E_GET_FREE_BUSY_RESPONSE, NAMESPACE);
   public static final QName GET_WORKING_HOURS_REQUEST =
       QName.get(E_GET_WORKING_HOURS_REQUEST, NAMESPACE);
-  public static final QName GET_ICAL_REQUEST = QName.get(E_GET_ICAL_REQUEST, NAMESPACE);
-  public static final QName ANNOUNCE_ORGANIZER_CHANGE_REQUEST =
-      QName.get(E_ANNOUNCE_ORGANIZER_CHANGE_REQUEST, NAMESPACE);
   public static final QName DISMISS_CALITEM_ALARM_REQUEST =
       QName.get(E_DISMISS_CALITEM_ALARM_REQUEST, NAMESPACE);
   public static final QName SNOOZE_CALITEM_ALARM_REQUEST =
       QName.get(E_SNOOZE_CALITEM_ALARM_REQUEST, NAMESPACE);
   public static final QName GET_MINI_CAL_REQUEST = QName.get(E_GET_MINI_CAL_REQUEST, NAMESPACE);
 
-  public static final QName GET_RECUR_REQUEST = QName.get(E_GET_RECUR_REQUEST, NAMESPACE);
-  public static final QName EXPAND_RECUR_REQUEST = QName.get(E_EXPAND_RECUR_REQUEST, NAMESPACE);
-  public static final QName CHECK_RECUR_CONFLICTS_REQUEST =
-      QName.get(E_CHECK_RECUR_CONFLICTS_REQUEST, NAMESPACE);
-
-  // spell checking
-  public static final QName GET_SPELL_DICTIONARIES_REQUEST =
-      QName.get(E_GET_SPELL_DICTIONARIES_REQUEST, NAMESPACE);
-  public static final QName GET_SPELL_DICTIONARIES_RESPONSE =
-      QName.get(E_GET_SPELL_DICTIONARIES_RESPONSE, NAMESPACE);
-
-  public static final QName CHECK_SPELLING_REQUEST = QName.get(E_CHECK_SPELLING_REQUEST, NAMESPACE);
-  public static final QName CHECK_SPELLING_RESPONSE =
-      QName.get(E_CHECK_SPELLING_RESPONSE, NAMESPACE);
 
   // data sources
   public static final QName CREATE_DATA_SOURCE_REQUEST =
@@ -609,36 +526,16 @@ public final class MailConstants {
       QName.get(E_GET_IMPORT_STATUS_RESPONSE, NAMESPACE);
   public static final QName GET_DATA_SOURCE_USAGE_REQUEST =
       QName.get(E_GET_DATA_SOURCE_USAGE_REQUEST, NAMESPACE);
-  public static final QName GET_DATA_SOURCE_USAGE_RESPONSE =
-      QName.get(E_GET_DATA_SOURCE_USAGE_RESPONSE, NAMESPACE);
 
   public static final QName CREATE_WAIT_SET_REQUEST =
       QName.get(E_CREATE_WAIT_SET_REQUEST, NAMESPACE);
-  public static final QName CREATE_WAIT_SET_RESPONSE =
-      QName.get(E_CREATE_WAIT_SET_RESPONSE, NAMESPACE);
   public static final QName WAIT_SET_REQUEST = QName.get(E_WAIT_SET_REQUEST, NAMESPACE);
-  public static final QName WAIT_SET_RESPONSE = QName.get(E_WAIT_SET_RESPONSE, NAMESPACE);
   public static final QName DESTROY_WAIT_SET_REQUEST =
       QName.get(E_DESTROY_WAIT_SET_REQUEST, NAMESPACE);
   public static final QName DESTROY_WAIT_SET_RESPONSE =
       QName.get(E_DESTROY_WAIT_SET_RESPONSE, NAMESPACE);
 
   // account ACL
-  public static final QName GET_PERMISSION_REQUEST = QName.get(E_GET_PERMISSION_REQUEST, NAMESPACE);
-  public static final QName GET_PERMISSION_RESPONSE =
-      QName.get(E_GET_PERMISSION_RESPONSE, NAMESPACE);
-  public static final QName CHECK_PERMISSION_REQUEST =
-      QName.get(E_CHECK_PERMISSION_REQUEST, NAMESPACE);
-  public static final QName CHECK_PERMISSION_RESPONSE =
-      QName.get(E_CHECK_PERMISSION_RESPONSE, NAMESPACE);
-  public static final QName GRANT_PERMISSION_REQUEST =
-      QName.get(E_GRANT_PERMISSION_REQUEST, NAMESPACE);
-  public static final QName GRANT_PERMISSION_RESPONSE =
-      QName.get(E_GRANT_PERMISSION_RESPONSE, NAMESPACE);
-  public static final QName REVOKE_PERMISSION_REQUEST =
-      QName.get(E_REVOKE_PERMISSION_REQUEST, NAMESPACE);
-  public static final QName REVOKE_PERMISSION_RESPONSE =
-      QName.get(E_REVOKE_PERMISSION_RESPONSE, NAMESPACE);
 
   // folder ACL
   public static final QName GET_EFFECTIVE_FOLDER_PERMS_REQUEST =
@@ -656,9 +553,6 @@ public final class MailConstants {
       QName.get(E_FULL_AUTO_COMPLETE_RESPONSE, NAMESPACE);
 
   // contact ranking mgmt
-  public static final QName RANKING_ACTION_REQUEST = QName.get(E_RANKING_ACTION_REQUEST, NAMESPACE);
-  public static final QName RANKING_ACTION_RESPONSE =
-      QName.get(E_RANKING_ACTION_RESPONSE, NAMESPACE);
 
   // sharing
   public static final QName GET_SHARE_NOTIFICATIONS_REQUEST =
@@ -668,82 +562,53 @@ public final class MailConstants {
 
   public static final QName GET_SYSTEM_RETENTION_POLICY_REQUEST =
       QName.get(E_GET_SYSTEM_RETENTION_POLICY_REQUEST, NAMESPACE);
-  public static final QName GET_SYSTEM_RETENTION_POLICY_RESPONSE =
-      QName.get(E_GET_SYSTEM_RETENTION_POLICY_RESPONSE, NAMESPACE);
 
   // IMAP
   public static final QName LIST_IMAP_SUBSCRIPTIONS_REQUEST =
       QName.get(E_LIST_IMAP_SUBSCRIPTIONS_REQUEST, NAMESPACE);
-  public static final QName LIST_IMAP_SUBSCRIPTIONS_RESPONSE =
-      QName.get(E_LIST_IMAP_SUBSCRIPTIONS_RESPONSE, NAMESPACE);
   public static final QName SAVE_IMAP_SUBSCRIPTIONS_REQUEST =
       QName.get(E_SAVE_IMAP_SUBSCRIPTIONS_REQUEST, NAMESPACE);
-  public static final QName SAVE_IMAP_SUBSCRIPTIONS_RESPONSE =
-      QName.get(E_SAVE_IMAP_SUBSCRIPTIONS_RESPONSE, NAMESPACE);
   public static final QName RESET_RECENT_MESSAGE_COUNT_REQUEST =
       QName.get(E_RESET_RECENT_MESSAGE_COUNT_REQUEST, NAMESPACE);
-  public static final QName RESET_RECENT_MESSAGE_COUNT_RESPONSE =
-      QName.get(E_RESET_RECENT_MESSAGE_COUNT_RESPONSE, NAMESPACE);
   public static final QName OPEN_IMAP_FOLDER_REQUEST =
       QName.get(E_OPEN_IMAP_FOLDER_REQUEST, NAMESPACE);
-  public static final QName OPEN_IMAP_FOLDER_RESPONSE =
-      QName.get(E_OPEN_IMAP_FOLDER_RESPONSE, NAMESPACE);
   public static final QName GET_MODIFIED_ITEMS_IDS_REQUEST =
       QName.get(E_GET_MODIFIED_ITEMS_IDS_REQUEST, NAMESPACE);
-  public static final QName GET_MODIFIED_ITEMS_IDS_RESPONSE =
-      QName.get(E_GET_MODIFIED_ITEMS_IDS_RESPONSE, NAMESPACE);
   public static final QName GET_LAST_ITEM_ID_IN_MAILBOX_REQUEST =
       QName.get(E_GET_LAST_ITEM_ID_IN_MAILBOX_REQUEST, NAMESPACE);
-  public static final QName GET_LAST_ITEM_ID_IN_MAILBOX_RESPONSE =
-      QName.get(E_GET_LAST_ITEM_ID_IN_MAILBOX_RESPONSE, NAMESPACE);
   public static final QName BEGIN_TRACKING_IMAP_REQUEST =
       QName.get(E_BEGIN_TRACKING_IMAP_REQUEST, NAMESPACE);
-  public static final QName BEGIN_TRACKING_IMAP_RESPONSE =
-      QName.get(E_BEGIN_TRACKING_IMAP_RESPONSE, NAMESPACE);
   public static final QName GET_IMAP_RECENT_REQUEST =
       QName.get(E_GET_IMAP_RECENT_REQUEST, NAMESPACE);
-  public static final QName GET_IMAP_RECENT_RESPONSE =
-      QName.get(E_GET_IMAP_RECENT_RESPONSE, NAMESPACE);
   public static final QName GET_IMAP_RECENT_CUTOFF_REQUEST =
       QName.get(E_GET_IMAP_RECENT_CUTOFF_REQUEST, NAMESPACE);
-  public static final QName GET_IMAP_RECENT_CUTOFF_RESPONSE =
-      QName.get(E_GET_IMAP_RECENT_CUTOFF_RESPONSE, NAMESPACE);
   public static final QName RECORD_IMAP_SESSION_REQUEST =
       QName.get(E_RECORD_IMAP_SESSION_REQUEST, NAMESPACE);
-  public static final QName RECORD_IMAP_SESSION_RESPONSE =
-      QName.get(E_RECORD_IMAP_SESSION_RESPONSE, NAMESPACE);
   public static final QName IMAP_COPY_REQUEST = QName.get(E_IMAP_COPY_REQUEST, NAMESPACE);
-  public static final QName IMAP_COPY_RESPONSE = QName.get(E_IMAP_COPY_RESPONSE, NAMESPACE);
 
   public static final String E_MAILBOX = "mbx";
   public static final String E_ITEM = "item";
   public static final String E_MSG = "m";
   public static final String E_CONV = "c";
-  public static final String E_CHAT = "chat";
   public static final String E_TAG = "tag";
   public static final String E_CONTACT = "cn";
   public static final String E_FOLDER = "folder";
   public static final String E_SEARCH = "search";
   public static final String E_MOUNT = "link";
-  public static final String E_COMMENT = "comment";
   public static final String E_LINK = "lk";
 
   public static final String E_INFO = "info";
   public static final String E_LOCALE = "locale";
-  public static final String E_PARAM = "p";
   public static final String E_BROWSE_DATA = "bd";
   public static final String E_ACTION = "action";
   public static final String E_ATTRIBUTE = "a";
   public static final String E_NAME = "name";
-  public static final String E_DESCRIPTION = "desc";
   public static final String E_VCARD = "vcard";
-  public static final String E_SIGNATURE = "signature";
   public static final String E_METADATA = "meta";
   public static final String A_SECTION = "section";
 
   // Old filter rules constants
   public static final String E_RULE = "r";
-  public static final String E_RULES = "rules";
   public static final String E_CONDITION_GROUP = "g";
   public static final String E_CONDITION = "c";
   public static final String E_FILTER_ARG = "arg";
@@ -802,7 +667,6 @@ public final class MailConstants {
   public static final String E_ACTION_DELETEHEADER = "actionDeleteheader";
   public static final String E_ACTION_REPLACEHEADER = "actionReplaceheader";
 
-  public static final String A_ADDRESS_PART = "part";
   public static final String A_STRING_COMPARISON = "stringComparison";
   public static final String A_VALUE_COMPARISON = "valueComparison";
   public static final String A_COUNT_COMPARISON = "countComparison";
@@ -852,13 +716,9 @@ public final class MailConstants {
 
   // account ACLs
   public static final String E_ACE = "ace";
-  public static final String E_RIGHT = "right";
   public static final String E_TARGET = "target";
-  public static final String A_ALLOW = "allow";
   public static final String A_DENY = "deny";
   public static final String A_RIGHT = "right";
-  public static final String A_TARGET_BY = "by";
-  public static final String A_TARGET_TYPE = "type";
 
   // email addresses
   public static final String E_EMAIL = "e";
@@ -872,7 +732,6 @@ public final class MailConstants {
   public static final String A_EXP = "exp";
   public static final String A_NEED_EXP = "needExp";
 
-  public static final String A_DESC_ENABLED = "descEnabled";
   public static final String A_PATH = "path";
   public static final String A_NAME = "name";
   public static final String A_VALUE = "value";
@@ -916,14 +775,12 @@ public final class MailConstants {
   public static final String A_IMAP_UNREAD = "i4u";
   public static final String A_COLOR = "color";
   public static final String A_RGB = "rgb";
-  public static final String A_CREATED_DATE = "cd";
   public static final String A_ATTRIBUTE_NAME = "n";
   public static final String A_REPLACE = "replace";
   public static final String A_BOUNDS = "pos";
   public static final String A_STATUS = "status";
   public static final String A_EXCLUDE_FREEBUSY = "excludeFreeBusy";
   public static final String A_FILE_AS_STR = "fileAsStr";
-  public static final String A_CONTACT_TYPE = "type";
   public static final String A_ELIDED = "elided";
   public static final String A_CAL_EXPAND_INST_START = "calExpandInstStart";
   public static final String A_CAL_EXPAND_INST_END = "calExpandInstEnd";
@@ -1041,12 +898,10 @@ public final class MailConstants {
   public static final String A_IN_DUMPSTER = "inDumpster";
   public static final String A_WARMUP = "warmup";
   public static final String A_QUICK = "quick";
-  public static final String A_SCORE = "score";
   public static final String E_HIT = "hit";
 
   // search-result paging
   public static final String E_CURSOR = "cursor";
-  public static final String A_QUERY_CONTEXT = "context";
   public static final String A_QUERY_OFFSET = "offset";
   public static final String A_QUERY_LIMIT = "limit";
   public static final String A_QUERY_MORE = "more";
@@ -1149,7 +1004,6 @@ public final class MailConstants {
   public static final String E_CAL_CATEGORY = "category";
   public static final String E_CAL_COMMENT = "comment";
   public static final String E_CAL_CONTACT = "contact";
-  public static final String E_CAL_CONTENT = "content";
   public static final String E_CAL_GEO = "geo";
 
   public static final String E_CAL_XPROP = "xprop";
@@ -1190,7 +1044,6 @@ public final class MailConstants {
   public static final String A_CAL_DATETIME_UTC = "u";
   public static final String A_CAL_TZ_OFFSET = "tzo";
   public static final String A_CAL_TZ_OFFSET_DUE = "tzoDue";
-  public static final String A_CAL_SUB_ID = "subId";
   public static final String A_CAL_INV_ID = "invId";
   public static final String A_APPT_ID_DEPRECATE_ME = "apptId";
   public static final String A_CAL_STATUS = "status";
@@ -1200,14 +1053,11 @@ public final class MailConstants {
   public static final String A_APPT_FREEBUSY_EXCLUDE_UID = "excludeUid";
   public static final String A_APPT_TRANSPARENCY = "transp";
   public static final String A_CAL_CLASS = "class";
-  public static final String A_CAL_ALL = "all";
   public static final String A_CAL_ALLDAY = "allDay";
   public static final String A_CAL_DRAFT = "draft";
   public static final String A_CAL_NEVER_SENT = "neverSent";
   public static final String A_CAL_NO_BLOB = "noBlob";
   public static final String A_CAL_LOCATION = "loc";
-  public static final String A_CAL_NEEDS_REPLY = "needsReply";
-  public static final String A_CAL_SENDUPDATE = "sendUpd";
   public static final String A_CAL_SENTBY = "sentBy";
   public static final String A_CAL_DIR = "dir";
   public static final String A_CAL_LANGUAGE = "lang";
@@ -1222,7 +1072,6 @@ public final class MailConstants {
   public static final String A_CAL_RECUR = "recur";
   public static final String A_CAL_HAS_EXCEPTIONS = "hasEx";
   public static final String A_CAL_UPDATE_ORGANIZER = "updateOrganizer";
-  public static final String A_CAL_THIS_AND_FUTURE = "thisAndFuture";
   public static final String A_CAL_TIMEZONE = "tz";
   public static final String A_CAL_ISORG = "isOrg";
   public static final String A_CAL_ATTENDEE = "at";
@@ -1288,17 +1137,7 @@ public final class MailConstants {
 
   public static final String A_CAL_ORPHAN = "orphan";
 
-  // spell checking
-  public static final String A_AVAILABLE = "available";
-  public static final String E_MISSPELLED = "misspelled";
-  public static final String A_WORD = "word";
-  public static final String A_SUGGESTIONS = "suggestions";
-  public static final String E_DICTIONARY = "dictionary";
-  public static final String A_DICTIONARY = "dictionary";
-  public static final String A_IGNORE = "ignore";
-
   // data sources
-  public static final String E_DS = "dsrc";
   public static final String E_DS_POP3 = "pop3";
   public static final String E_DS_IMAP = "imap";
   public static final String E_DS_CALDAV = "caldav";
@@ -1322,7 +1161,6 @@ public final class MailConstants {
   public static final String A_DS_SMTP_AUTH_REQUIRED = "smtpAuthRequired";
   public static final String A_DS_SMTP_USERNAME = "smtpUsername";
   public static final String A_DS_SMTP_PASSWORD = "smtpPassword";
-  public static final String A_DS_TYPE = "type";
   public static final String A_DS_SUCCESS = "success";
   public static final String A_DS_ERROR = "error";
   public static final String A_DS_IS_RUNNING = "isRunning";
@@ -1342,29 +1180,12 @@ public final class MailConstants {
 
   public static final String A_ACCT_RELATIVE_PATH = "acctRelPath";
 
-  public static final String A_CREATOR = "cr";
   public static final String A_TYPE = "t";
-  public static final String E_WIKIWORD = "w";
-  public static final String E_DOC = "doc";
-  public static final String E_UPLOAD = "upload";
   public static final String A_VERSION = "ver";
-  public static final String A_USER_AGENT = "ua";
   public static final String A_METADATA_VERSION = "mdver";
   public static final String A_SUBJECT = "su";
-  public static final String A_LAST_EDITED_BY = "leb";
-  public static final String A_COUNT = "count";
   public static final String A_ARGS = "args";
   public static final String A_REST_URL = "rest";
-  public static final String A_V1 = "v1";
-  public static final String A_V2 = "v2";
-  public static final String E_CHUNK = "chunk";
-  public static final String A_DISP = "disp";
-  public static final String A_DESC = "desc";
-  public static final String A_LOCKOWNER_ID = "loid";
-  public static final String A_LOCKOWNER_EMAIL = "loe";
-  public static final String A_LOCKTIMESTAMP = "lt";
-  public static final String E_REVISION = "revision";
-  public static final String A_INCLUDE_OLDER_REVISIONS = "includeOlderRevisions";
 
   // WaitSet
   public static final String E_WAITSET_ADD = "add";
@@ -1377,7 +1198,6 @@ public final class MailConstants {
   public static final String A_BLOCK = "block";
   public static final String A_CANCELED = "canceled";
   public static final String A_DEFTYPES = "defTypes";
-  public static final String A_ALL_ACCOUNTS = "allAccounts";
   public static final String A_TYPES = "types";
   public static final String A_FOLDER_INTERESTS = "folderInterests";
   public static final String A_CHANGED_FOLDERS = "changedFolders";
@@ -1408,37 +1228,16 @@ public final class MailConstants {
   public static final String A_NICKNAME = "nick";
   public static final String A_COMPANY = "company";
   public static final String A_FILEAS = "fileas";
-  public static final String A_LDAP_OFFSET = "ldapOffset";
-
-  public static final String A_USER = "user";
-  public static final String A_TS = "ts";
-  public static final String A_ITEMID = "itemId";
-  public static final String A_ITEM_NAME = "itemName";
-
-  public static final String A_CREATED = "created";
-  public static final String A_ACCESSED = "accessed";
-
-  public static final String A_PARENT_ID = "parentId";
-  public static final String A_TEXT = "text";
-  public static final String E_ARG = "arg";
 
   public static final String E_GRANTOR = "grantor";
   public static final String E_GRANTEE = "grantee";
 
-  public static final String A_ACCOUNT_ID = "accountId";
-
   // Retention policy
   public static final String E_RETENTION_POLICY = "retentionPolicy";
-  public static final String E_KEEP = "keep";
   public static final String E_PURGE = "purge";
   public static final String E_POLICY = "policy";
   public static final String A_LIFETIME = "lifetime";
   public static final String A_RETENTION_POLICY_TYPE = "type";
-
-  public static final String E_WATCHER = "watcher";
-
-  public static final String E_FILTER = "filter";
-  public static final String A_SESSION = "session";
 
   public static final String A_ACTION = "action";
 
@@ -1464,30 +1263,18 @@ public final class MailConstants {
   public static final String OP_RESET_IMAP_UID = "resetimapuid";
 
   // Contacts API
-  public static final String E_RESTORE_CONTACTS_REQUEST = "RestoreContactsRequest";
-  public static final String E_RESTORE_CONTACTS_RESPONSE = "RestoreContactsResponse";
-  public static final QName RESTORE_CONTACTS_REQUEST =
-      QName.get(E_RESTORE_CONTACTS_REQUEST, NAMESPACE);
-  public static final QName RESTORE_CONTACTS_RESPONSE =
-      QName.get(E_RESTORE_CONTACTS_RESPONSE, NAMESPACE);
-  public static final String A_CONTACTS_BACKUP_FILE_NAME = "contactsBackupFileName";
-  public static final String A_CONTACTS_RESTORE_RESOLVE = "resolve";
-  public static final String A_CONTACTS_BACKUP_FOLDER_NAME = "ContactsBackup";
 
   // SearchAction API
   public static final String E_SEARCH_ACTION_REQUEST = "SearchActionRequest";
   public static final String E_SEARCH_ACTION_RESPONSE = "SearchActionResponse";
   public static final String E_BULK_ACTION = "BulkAction";
   public static final QName SEARCH_ACTION_REQUEST = QName.get(E_SEARCH_ACTION_REQUEST, NAMESPACE);
-  public static final QName SEARCH_ACTION_RESPONSE = QName.get(E_SEARCH_ACTION_RESPONSE, NAMESPACE);
 
   // Password reset API
   public static final String E_SET_RECOVERY_ACCOUNT_REQUEST = "SetRecoveryAccountRequest";
   public static final String E_SET_RECOVERY_ACCOUNT_RESPONSE = "SetRecoveryAccountResponse";
   public static final QName SET_RECOVERY_EMAIL_REQUEST =
       QName.get(E_SET_RECOVERY_ACCOUNT_REQUEST, NAMESPACE);
-  public static final QName SET_RECOVERY_EMAIL_RESPONSE =
-      QName.get(E_SET_RECOVERY_ACCOUNT_RESPONSE, NAMESPACE);
   public static final String A_RECOVERY_ATTEMPTS_LEFT = "recoveryAttemptsLeft";
   public static final String A_RECOVERY_ACCOUNT_VERIFICATION_CODE =
       "recoveryAccountVerificationCode";
@@ -1495,8 +1282,6 @@ public final class MailConstants {
   public static final String E_RECOVER_ACCOUNT_RESPONSE = "RecoverAccountResponse";
   public static final QName RECOVER_ACCOUNT_REQUEST =
       QName.get(E_RECOVER_ACCOUNT_REQUEST, NAMESPACE);
-  public static final QName RECOVER_ACCOUNT_RESPONSE =
-      QName.get(E_RECOVER_ACCOUNT_RESPONSE, NAMESPACE);
   public static final String A_RECOVERY_ACCOUNT = "recoveryAccount";
   public static final String A_CHANNEL = "channel";
 
@@ -1507,5 +1292,4 @@ public final class MailConstants {
   public static final String E_COPY_TO_FILES_REQUEST = "CopyToFilesRequest";
   public static final String E_COPY_TO_FILES_RESPONSE = "CopyToFilesResponse";
   public static final QName COPY_TO_DRIVE_REQUEST = QName.get(E_COPY_TO_FILES_REQUEST, NAMESPACE);
-  public static final QName COPY_TO_DRIVE_RESPONSE = QName.get(E_COPY_TO_FILES_RESPONSE, NAMESPACE);
 }

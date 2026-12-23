@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.store.file;
 
+import com.zextras.db.MariaDB;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
@@ -185,7 +186,7 @@ public class BlobConsistencyUtil {
             mailboxIds = getAllMailboxIds(prov);
         }
         try {
-        	DbPool.global();
+        	DbPool.global(MariaDB.fromLocalConfig());
         	for (int mboxId : mailboxIds) {
         		System.out.println("Checking mailbox " + mboxId + ".");
         		checkMailbox(mboxId, prov);

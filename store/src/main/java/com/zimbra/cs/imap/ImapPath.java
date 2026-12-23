@@ -9,8 +9,8 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxFolders;
 import com.zimbra.common.account.Key.AccountBy;
-import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.mailbox.ExistingParentFolderStoreAndUnmatchedPart;
 import com.zimbra.common.mailbox.FolderStore;
 import com.zimbra.common.mailbox.ItemIdentifier;
@@ -260,9 +260,6 @@ public class ImapPath implements Comparable<ImapPath> {
   }
 
   protected boolean onLocalServer() throws ServiceException {
-    if (LC.imap_always_use_remote_store.booleanValue()) {
-      return false;
-    }
     Account acct = getOwnerAccount();
     return acct != null && Provisioning.getInstance().onLocalServer(acct);
   }
@@ -379,17 +376,18 @@ public class ImapPath implements Comparable<ImapPath> {
     }
 
     if (folder == null) {
-      MailboxStore mboxStore = getOwnerMailbox();
+      ImapMailboxStore mboxStoreImap = getOwnerImapMailboxStore();
+      MailboxStore mboxStore = mboxStoreImap == null ? null : mboxStoreImap.getMailboxStore();
       if (null == mboxStore) {
         throw AccountServiceException.NO_SUCH_ACCOUNT(getOwner());
       }
       String zimbraPath = asZimbraPath();
-      folder = mboxStore.getFolderByPath(getContext(), zimbraPath);
+      folder = mboxStoreImap.getFolderStore().getFolderByPath(getContext(), zimbraPath);
       if (folder == null) {
         // If the folder is not found, it's possible that it was created
         // by a non-imap client. Issue a noOp request to get latest changes and try again.
         mboxStore.noOp();
-        folder = mboxStore.getFolderByPath(getContext(), zimbraPath);
+        folder = mboxStoreImap.getFolderStore().getFolderByPath(getContext(), zimbraPath);
       }
       if (folder == null) {
         throw MailServiceException.NO_SUCH_FOLDER(asImapPath());
@@ -471,7 +469,7 @@ public class ImapPath implements Comparable<ImapPath> {
       try {
         ExistingParentFolderStoreAndUnmatchedPart info =
             ownerImapMailboxStore
-                .getMailboxStore()
+                .getFolderStore()
                 .getParentFolderStoreAndUnmatchedPart(getContext(), asZimbraPath());
         subpathRemote = info.unmatchedPart;
         if (info.parentFolderStore instanceof MountpointStore
@@ -510,7 +508,7 @@ public class ImapPath implements Comparable<ImapPath> {
     }
     FolderStore fldr =
         imapMailboxStore
-            .getMailboxStore()
+            .getFolderStore()
             .getFolderById(getContext(), Integer.toString(iidRemote.getId()));
     if (fldr == null) {
       return mReferent;
@@ -560,7 +558,7 @@ public class ImapPath implements Comparable<ImapPath> {
       }
       try {
         ZMailbox zmbx = getZMailboxForAccount(target);
-        ZFolder zfolder = zmbx.getFolderById(iidRemote.toString(mCredentials.getAccountId()));
+        ZFolder zfolder = new ZMailboxFolders(zmbx).getFolderById(iidRemote.toString(mCredentials.getAccountId()));
         if (zfolder == null) {
           return null;
         }
@@ -616,7 +614,7 @@ public class ImapPath implements Comparable<ImapPath> {
       return false;
     }
     FolderStore fstore = imapFolderStore.getFolderStore();
-    if (fstore.isSearchFolder() || fstore.isContactsFolder()) {
+    if (fstore.isSearchFolder()) {
       return false;
     }
     // note that getFolderRights() operates on the referent folder...
@@ -638,13 +636,11 @@ public class ImapPath implements Comparable<ImapPath> {
   }
 
   protected boolean isVisible() throws ServiceException {
-    boolean isMailFolders =
-        Provisioning.getInstance().getLocalServer().isImapDisplayMailFoldersOnly();
     /**
      * "folder" CAN be null when this is called - relying on getFolder() to fill in the details
      * later e.g. in the case of ". RENAME nonExistentA nonExistentB"
      */
-    if (folder != null && !(folder.isVisibleInImap(isMailFolders))) {
+    if (folder != null && !folder.isVisibleInImap()) {
       return false;
     }
     if (mCredentials != null && mCredentials.isFolderHidden(this)) {
@@ -675,10 +671,8 @@ public class ImapPath implements Comparable<ImapPath> {
    * Separated out from isVisible() to aid IMAP LSUB command support.
    */
   protected boolean isValidImapPath() throws ServiceException {
-    if (mCredentials != null && mCredentials.isHackEnabled(ImapCredentials.EnabledHack.WM5)) {
-      String lcname = mPath.toLowerCase();
-      if (lcname.startsWith("sent items") && (lcname.length() == 10 || lcname.charAt(10) == '/'))
-        return false;
+    if (isWm5SentItems()) {
+      return false;
     }
     try {
       // you cannot access your own mailbox via the /home/username mechanism
@@ -686,31 +680,8 @@ public class ImapPath implements Comparable<ImapPath> {
         return false;
       }
       getFolder();
-      if (folder != null) {
-        /* the mailbox root folder is not visible (although note that if a whole mailbox has been
-         * shared then the mountpoint used to represent that uses the user root folder as its
-         * target and that SHOULD be allowed  - ZBUG-795) */
-        if (mItemId.getId() == Mailbox.ID_FOLDER_USER_ROOT && mScope != Scope.REFERENCE) {
-          return false;
-        }
-        // hide spam folder unless anti-spam feature is enabled.
-        if (asItemId().getId() == Mailbox.ID_FOLDER_SPAM
-            && !getOwnerAccount().isFeatureAntispamEnabled()) {
-          return false;
-        }
-        boolean isMailFolders =
-            Provisioning.getInstance().getLocalServer().isImapDisplayMailFoldersOnly();
-        // calendars, briefcases, etc. are not surfaced in IMAP
-        if (!(folder.isVisibleInImap(isMailFolders))) {
-          return false;
-        }
-        // hide subfolders of trashed mountpoints
-        if (mReferent != this && folder.inTrash()) {
-          ItemId targID = new ItemId(((MountpointStore) folder).getTargetItemIdentifier());
-          if (targID.equals(mReferent.asItemId())) {
-            return false;
-          }
-        }
+      if (folder != null && isHiddenFolder()) {
+        return false;
       }
     } catch (NoSuchItemException ignore) {
       // 6.3.9.  LSUB Command
@@ -730,6 +701,37 @@ public class ImapPath implements Comparable<ImapPath> {
       throw se;
     }
     return mReferent == this ? true : mReferent.isValidImapPath();
+  }
+
+  private boolean isWm5SentItems() {
+    if (mCredentials == null || !mCredentials.isHackEnabled(ImapCredentials.EnabledHack.WM5)) {
+      return false;
+    }
+    String lcname = mPath.toLowerCase();
+    return lcname.startsWith("sent items") && (lcname.length() == 10 || lcname.charAt(10) == '/');
+  }
+
+  private boolean isHiddenFolder() throws ServiceException {
+    /* the mailbox root folder is not visible (although note that if a whole mailbox has been
+     * shared then the mountpoint used to represent that uses the user root folder as its
+     * target and that SHOULD be allowed  - ZBUG-795) */
+    if (mItemId.getId() == Mailbox.ID_FOLDER_USER_ROOT && mScope != Scope.REFERENCE) {
+      return true;
+    }
+    // hide spam folder unless anti-spam feature is enabled.
+    if (asItemId().getId() == Mailbox.ID_FOLDER_SPAM
+        && !getOwnerAccount().isFeatureAntispamEnabled()) {
+      return true;
+    }
+    if (!folder.isVisibleInImap()) {
+      return true;
+    }
+    // hide subfolders of trashed mountpoints
+    if (mReferent != this && folder.inTrash()) {
+      ItemId targID = new ItemId(((MountpointStore) folder).getTargetItemIdentifier());
+      return targID.equals(mReferent.asItemId());
+    }
+    return false;
   }
 
   /**

@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.mailbox.alerts;
 
+import com.zimbra.cs.mailbox.Appointment;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -23,9 +24,9 @@ import com.zimbra.common.zmime.ZMimeBodyPart;
 import com.zimbra.common.zmime.ZMimeMultipart;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.Provisioning;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailSender;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.calendar.Invite;
 import com.zimbra.cs.mailbox.calendar.Util;
 import com.zimbra.cs.mailbox.calendar.ZOrganizer;
@@ -47,7 +48,7 @@ public class CalItemEmailReminderTask extends CalItemReminderTaskBase {
     }
 
     @Override
-    protected void sendReminder(CalendarItem calItem, Invite invite) throws Exception {
+    protected void sendReminder(Appointment calItem, Invite invite) throws Exception {
         Account account = calItem.getAccount();
         Locale locale = account.getLocale();
         TimeZone tz = Util.getAccountTimeZone(account);
@@ -91,7 +92,7 @@ public class CalItemEmailReminderTask extends CalItemReminderTaskBase {
         mailSender.sendMimeMessage(null, calItem.getMailbox(), mm);
     }
 
-    private String getBody(CalendarItem calItem, Invite invite, boolean html, Locale locale, TimeZone tz)
+    private String getBody(Appointment calItem, Invite invite, boolean html, Locale locale, TimeZone tz)
             throws ServiceException {
         DateFormat dateTimeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale);
         dateTimeFormat.setTimeZone(tz);
@@ -126,7 +127,7 @@ public class CalItemEmailReminderTask extends CalItemReminderTaskBase {
             organizer = "";
         }
 
-        String folder = calItem.getMailbox().getFolderById(null, calItem.getFolderId()).getName();
+        String folder = new MailboxFolders(calItem.getMailbox()).getFolderById(null, calItem.getFolderId()).getName();
 
         String description = html ? invite.getDescriptionHtml() : invite.getDescription();
         if (description == null)

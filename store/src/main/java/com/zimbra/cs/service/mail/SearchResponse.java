@@ -21,17 +21,17 @@ import com.zimbra.cs.index.MessagePartHit;
 import com.zimbra.cs.index.ProxiedHit;
 import com.zimbra.cs.index.QueryInfo;
 import com.zimbra.cs.index.SearchParams;
-import com.zimbra.cs.index.SearchParams.ExpandResults;
 import com.zimbra.cs.index.SortBy;
 import com.zimbra.cs.index.ZimbraHit;
 import com.zimbra.cs.mailbox.Appointment;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.ContactMemberOfMap;
 import com.zimbra.cs.mailbox.Conversation;
 import com.zimbra.cs.mailbox.Flag;
+import com.zimbra.cs.mailbox.MailboxMail;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
-import com.zimbra.cs.service.mail.GetCalendarItemSummaries.EncodeCalendarItemResult;
+import com.zimbra.cs.service.mail.CalendarItemInstanceEncoder.EncodeCalendarItemResult;
 import com.zimbra.cs.service.mail.ToXML.EmailType;
 import com.zimbra.cs.service.util.ItemId;
 import com.zimbra.cs.service.util.ItemIdFormatter;
@@ -60,12 +60,9 @@ final class SearchResponse {
   private final SearchParams params;
   private final Element element;
   private final OperationContext octxt;
-  private boolean includeMailbox = false;
   private int size = 0;
-  private final ExpandResults expand;
   private SortBy sortOrder = SortBy.NONE;
   ;
-  private boolean allRead = false;
   private final Map<String, Set<String>> memberOfMap;
 
   protected SearchResponse(
@@ -84,21 +81,7 @@ final class SearchResponse {
     this.octxt = octxt;
     this.element = el;
     ifmt = new ItemIdFormatter(zsc);
-    expand = params.getInlineRule();
     memberOfMap = memberOf;
-  }
-
-  void setAllRead(boolean value) {
-    allRead = value;
-  }
-
-  /**
-   * Set whether the response includes mailbox IDs or not.
-   *
-   * @param value true to include, otherwise false
-   */
-  void setIncludeMailbox(boolean value) {
-    includeMailbox = value;
   }
 
   void setSortOrder(SortBy value) {
@@ -179,10 +162,6 @@ final class SearchResponse {
     if (el != null) {
       size++;
       el.addAttribute(MailConstants.A_SORT_FIELD, hit.getSortField(sortOrder).toString());
-      if (includeMailbox) {
-        el.addAttribute(
-            MailConstants.A_ID, new ItemId(hit.getAcctIdStr(), hit.getItemId()).toString());
-      }
     }
   }
 
@@ -216,7 +195,7 @@ final class SearchResponse {
         }
       } else {
         for (Message msg :
-            conv.getMailbox()
+            new MailboxMail(conv.getMailbox())
                 .getMessagesByConversation(
                     octxt,
                     conv.getId(),
@@ -259,7 +238,7 @@ final class SearchResponse {
     if (expandMsg && msg.isUnread() && params.getMarkRead()) {
       // Mark the message as READ
       try {
-        msg.getMailbox()
+        new MailboxTags(msg.getMailbox())
             .alterTag(octxt, msg.getId(), msg.getType(), Flag.FlagInfo.UNREAD, false, null);
       } catch (ServiceException e) {
         if (e.getCode().equals(ServiceException.PERM_DENIED)) {
@@ -333,9 +312,7 @@ final class SearchResponse {
 
     ToXML.encodeEmail(el, msg.getSender(), EmailType.FROM);
     String subject = msg.getSubject();
-    if (subject != null) {
-      el.addAttribute(MailConstants.E_SUBJECT, subject, Element.Disposition.CONTENT);
-    }
+    el.addAttribute(MailConstants.E_SUBJECT, subject, Element.Disposition.CONTENT);
 
     return el;
   }
@@ -377,7 +354,7 @@ final class SearchResponse {
    * @return could be NULL
    */
   private Element add(CalendarItemHit hit) throws ServiceException {
-    CalendarItem item = hit.getCalendarItem();
+    Appointment item = hit.getCalendarItem();
     Account acct = DocumentHandler.getRequestedAccount(zsc);
     long rangeStart = params.getCalItemExpandStart();
     long rangeEnd = params.getCalItemExpandEnd();
@@ -387,8 +364,8 @@ final class SearchResponse {
       rangeEnd = rangeStart + 1;
     }
     EncodeCalendarItemResult encoded =
-        GetCalendarItemSummaries.encodeCalendarItemInstances(
-            zsc, octxt, item, acct, rangeStart, rangeEnd, true);
+        CalendarItemInstanceEncoder.encodeCalendarItemInstances(
+            zsc, octxt, item, acct, rangeStart, rangeEnd);
 
     Element el = encoded.element;
     if (el != null) {

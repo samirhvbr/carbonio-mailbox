@@ -8,7 +8,6 @@ package com.zimbra.cs.account.ldap;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
-import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.zimbra.common.account.ForgetPasswordEnums.CodeConstants;
 import com.zimbra.common.account.Key;
@@ -33,7 +32,6 @@ import com.zimbra.cs.account.AccessManager;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.AccountServiceException;
 import com.zimbra.cs.account.AccountServiceException.AuthFailedServiceException;
-import com.zimbra.cs.account.AddressList;
 import com.zimbra.cs.account.Alias;
 import com.zimbra.cs.account.AliasedEntry;
 import com.zimbra.cs.account.AttributeClass;
@@ -72,7 +70,6 @@ import com.zimbra.cs.account.Server;
 import com.zimbra.cs.account.ShareLocator;
 import com.zimbra.cs.account.Signature;
 import com.zimbra.cs.account.StoreAttributeManager;
-import com.zimbra.cs.account.Zimlet;
 import com.zimbra.cs.account.accesscontrol.GranteeType;
 import com.zimbra.cs.account.accesscontrol.PermissionCache;
 import com.zimbra.cs.account.accesscontrol.Right;
@@ -114,7 +111,6 @@ import com.zimbra.cs.account.ldap.entry.LdapMimeType;
 import com.zimbra.cs.account.ldap.entry.LdapServer;
 import com.zimbra.cs.account.ldap.entry.LdapShareLocator;
 import com.zimbra.cs.account.ldap.entry.LdapSignature;
-import com.zimbra.cs.account.ldap.entry.LdapZimlet;
 import com.zimbra.cs.account.names.NameUtil;
 import com.zimbra.cs.account.names.NameUtil.EmailAddress;
 import com.zimbra.cs.ephemeral.EphemeralInput;
@@ -169,9 +165,6 @@ import com.zimbra.cs.service.util.JWEUtil;
 import com.zimbra.cs.service.util.ResetPasswordUtil;
 import com.zimbra.cs.util.AccountUtil;
 import com.zimbra.cs.util.Zimbra;
-import com.zimbra.cs.zimlet.ZimletException;
-import com.zimbra.cs.zimlet.ZimletUtil;
-import com.zimbra.soap.account.type.AddressListInfo;
 import com.zimbra.soap.admin.type.CacheEntryType;
 import com.zimbra.soap.admin.type.CountObjectsType;
 import com.zimbra.soap.admin.type.DataSourceType;
@@ -180,7 +173,6 @@ import com.zimbra.soap.type.AutoProvPrincipalBy;
 import com.zimbra.soap.type.GalSearchType;
 import com.zimbra.soap.type.TargetBy;
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -228,7 +220,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   private final IMimeTypeCache mimeTypeCache;
   private final INamedEntryCache<Server> serverCache;
   private final INamedEntryCache<ShareLocator> shareLocatorCache;
-  private final INamedEntryCache<LdapZimlet> zimletCache;
 
   private final UnmodifiableBloomFilter<String> commonPasswordFilter;
   private boolean blockCommonPasswordsEnabled;
@@ -265,7 +256,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     this.cache.accountCache().clear();
     this.cache.cosCache().clear();
     this.cache.groupCache().clear();
-    this.cache.zimletCache().clear();
   }
 
   protected LdapProvisioning(CacheMode cacheMode, LdapClient ldapClient) {
@@ -285,7 +275,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     mimeTypeCache = cache.mimeTypeCache();
     serverCache = cache.serverCache();
     shareLocatorCache = cache.shareLocatorCache();
-    zimletCache = cache.zimletCache();
 
     commonPasswordFilter =
         UnmodifiableBloomFilter.createLazyFilterFromFile(LC.common_passwords_txt.value());
@@ -346,16 +335,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   @Override
   public double getServerCacheHitRate() {
     return serverCache.getHitRate();
-  }
-
-  @Override
-  public int getZimletCacheSize() {
-    return zimletCache.getSize();
-  }
-
-  @Override
-  public double getZimletCacheHitRate() {
-    return zimletCache.getHitRate();
   }
 
   @Override
@@ -481,34 +460,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         .preModify(attrs, e, callbackContext, checkImmutable, allowCallback);
     modifyAttrsInternal(e, null, attrs);
     LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).postModify(attrs, e, callbackContext, allowCallback);
-  }
-
-  @Override
-  public void restoreAccountAttrs(Account acct, Map<String, ? extends Object> backupAttrs)
-      throws ServiceException {
-    Map<String, Object> attrs = Maps.newHashMap(backupAttrs);
-
-    Object ocsInBackupObj = backupAttrs.get(A_objectClass);
-    String[] ocsInBackup = StringUtil.toStringArray(ocsInBackupObj);
-
-    String[] ocsOnAcct = acct.getMultiAttr(A_objectClass);
-
-    // replace A_objectClass in backupAttrs with only OCs that is not a
-    // super OC of LdapObjectClass.ZIMBRA_DEFAULT_PERSON_OC, then merge them with
-    // OCs added during restoreAccount.
-    List<String> needOCs = Lists.newArrayList(ocsOnAcct);
-    for (String oc : ocsInBackup) {
-      if (!LdapObjectClassHierarchy.isSuperiorOC(
-          this, LdapObjectClass.ZIMBRA_DEFAULT_PERSON_OC, oc)) {
-        if (!needOCs.contains(oc)) {
-          needOCs.add(oc);
-        }
-      }
-    }
-
-    attrs.put(A_objectClass, needOCs.toArray(new String[0]));
-
-    modifyAttrs(acct, attrs, false, false);
   }
 
   protected void modifyAttrsInternal(
@@ -797,8 +748,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       domainCache.replace((Domain) entry);
     } else if (entry instanceof Server) {
       serverCache.replace((Server) entry);
-    } else if (entry instanceof LdapZimlet) {
-      zimletCache.replace((LdapZimlet) entry);
     } else if (entry instanceof Group) {
       /*
        * DLs returned by Provisioning.get(DistributionListBy) and
@@ -879,7 +828,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     return mimeTypeCache.getMimeTypes(this, mimeType);
   }
 
-  @Override
   public List<MimeTypeInfo> getMimeTypesByQuery(String mimeType) throws ServiceException {
     List<MimeTypeInfo> mimeTypes = new ArrayList<>();
 
@@ -1176,40 +1124,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     return account;
   }
 
-  @Override
-  public Account getAccountByForeignName(String foreignName, String application, Domain domain)
-      throws ServiceException {
-    // first try direct match
-    Account acct = getAccountByForeignPrincipal(application + ":" + foreignName);
-
-    if (acct != null) return acct;
-
-    if (domain == null) {
-      String[] parts = foreignName.split("@");
-      if (parts.length != 2) return null;
-
-      String domainName = parts[1];
-      domain = getDomain(Key.DomainBy.foreignName, application + ":" + domainName, true);
-    }
-
-    if (domain == null) return null;
-
-    // see if there is a custom hander on the domain
-    DomainNameMappingHandler.HandlerConfig handlerConfig =
-        DomainNameMappingHandler.getHandlerConfig(domain, application);
-
-    String acctName;
-    if (handlerConfig != null) {
-      // invoke the custom handler
-      acctName = DomainNameMappingHandler.mapName(handlerConfig, foreignName, domain.getName());
-    } else {
-      // do our builtin mapping of {localpart}@{zimbra domain name}
-      acctName = foreignName.split("@")[0] + "@" + domain.getName();
-    }
-
-    return get(AccountBy.name, acctName);
-  }
-
   private Cos lookupCos(String key, ZLdapContext zlc) throws ServiceException {
     Cos c = null;
     c = getCosById(key, zlc);
@@ -1250,25 +1164,14 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       DirectoryEntryVisitor visitor)
       throws ServiceException {
     AutoProvision.searchAutoProvDirectory(
-        this, domain, filter, name, null, returnAttrs, maxResults, visitor);
+        this, domain, filter, name, returnAttrs, maxResults, visitor);
   }
 
   @Override
   public Account createAccount(String emailAddress, String password, Map<String, Object> attrs)
       throws ServiceException {
     return createAccount(
-        emailAddress, password, attrs, mDIT.handleSpecialAttrs(attrs), null, false, null);
-  }
-
-  @Override
-  public Account restoreAccount(
-      String emailAddress,
-      String password,
-      Map<String, Object> attrs,
-      Map<String, Object> origAttrs)
-      throws ServiceException {
-    return createAccount(
-        emailAddress, password, attrs, mDIT.handleSpecialAttrs(attrs), null, true, origAttrs);
+        emailAddress, password, attrs, mDIT.handleSpecialAttrs(attrs), null);
   }
 
   private Account createAccount(
@@ -1276,9 +1179,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       String password,
       Map<String, Object> acctAttrs,
       SpecialAttrs specialAttrs,
-      String[] additionalObjectClasses,
-      boolean restoring,
-      Map<String, Object> origAttrs)
+      String[] additionalObjectClasses)
       throws ServiceException {
 
     String uuid = specialAttrs.getZimbraId();
@@ -1297,21 +1198,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     validEmailAddress(emailAddress);
 
-    if (restoring) {
-      validate(
-          ProvisioningValidator.CREATE_ACCOUNT, emailAddress, additionalObjectClasses, origAttrs);
-      validate(
-          ProvisioningValidator.CREATE_ACCOUNT_CHECK_DOMAIN_COS_AND_FEATURE,
-          emailAddress,
-          origAttrs);
-    } else {
-      validate(
-          ProvisioningValidator.CREATE_ACCOUNT, emailAddress, additionalObjectClasses, acctAttrs);
-      validate(
-          ProvisioningValidator.CREATE_ACCOUNT_CHECK_DOMAIN_COS_AND_FEATURE,
-          emailAddress,
-          acctAttrs);
-    }
+    validate(
+        ProvisioningValidator.CREATE_ACCOUNT, emailAddress, additionalObjectClasses, acctAttrs);
+    validate(
+        ProvisioningValidator.CREATE_ACCOUNT_CHECK_DOMAIN_COS_AND_FEATURE, emailAddress, acctAttrs);
 
     if (acctAttrs == null) {
       acctAttrs = new HashMap<>();
@@ -1346,13 +1236,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       Set<String> ocs;
       if (additionalObjectClasses == null) {
         // We are creating a pure account object, get all object classes for account.
-        //
-        // If restoring, only add zimbra default object classes, do not add extra
-        // ones configured.  After createAccount, the restore code will issue a
-        // modifyAttrs call and all object classes in the backed up account will be
-        // in the attr map passed to modifyAttrs.
-        //
-        ocs = LdapObjectClass.getAccountObjectClasses(this, restoring);
+        ocs = LdapObjectClass.getAccountObjectClasses(this, false);
       } else {
         // We are creating a "subclass" of account (e.g. calendar resource), get just the
         // zimbra default object classes for account, then add extra object classes needed
@@ -1364,51 +1248,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         // It doesn't matter if the additionalObjectClasses already contains object classes
         // added by the getAccountObjectClasses(this, true).  When additional object classes
         // are added to the set, duplicated once will only appear once.
-        //
-        //
-        // The "restoring" flag is ignored in this path.
-        // When restoring a calendar a resource, the restoring code:
-        //     - always calls createAccount, not createCalendarResource
-        //     - always pass null for additionalObjectClasses
-        //     - like restoring an account, it will call modifyAttrs after the
-        //       entry is created, any object classes in the backed up data
-        //       will be in the attr map passed to modifyAttrs.
         ocs = LdapObjectClass.getAccountObjectClasses(this, true);
         Collections.addAll(ocs, additionalObjectClasses);
-      }
-
-      boolean skipCountingLicenseQuota = false;
-
-      /* bug 48226
-       *
-       * Check if any of the OCs in the backup is a structural OC that subclasses
-       * our default OC (defined in ZIMBRA_DEFAULT_PERSON_OC).
-       * If so, add that OC now while creating the account, because it cannot be modified later.
-       */
-      if (restoring && origAttrs != null) {
-        Object ocsInBackupObj = origAttrs.get(A_objectClass);
-        String[] ocsInBackup = StringUtil.toStringArray(ocsInBackupObj);
-
-        String mostSpecificOC =
-            LdapObjectClassHierarchy.getMostSpecificOC(
-                this, ocsInBackup, LdapObjectClass.ZIMBRA_DEFAULT_PERSON_OC);
-
-        if (!LdapObjectClass.ZIMBRA_DEFAULT_PERSON_OC.equalsIgnoreCase(mostSpecificOC)) {
-          ocs.add(mostSpecificOC);
-        }
-
-        // calendar resource doesn't count against license quota
-        if (origAttrs.get(A_zimbraCalResType) != null) {
-          skipCountingLicenseQuota = true;
-        }
-        if (origAttrs.get(A_zimbraIsSystemResource) != null) {
-          entry.setAttr(A_zimbraIsSystemResource, "TRUE");
-          skipCountingLicenseQuota = true;
-        }
-        if (origAttrs.get(A_zimbraIsExternalVirtualAccount) != null) {
-          entry.setAttr(A_zimbraIsExternalVirtualAccount, "TRUE");
-          skipCountingLicenseQuota = true;
-        }
       }
 
       entry.addAttr(A_objectClass, ocs);
@@ -1538,7 +1379,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
           ProvisioningValidator.CREATE_ACCOUNT_SUCCEEDED,
           emailAddress,
           acct,
-          skipCountingLicenseQuota);
+          false);
       if (password != null) {
         setLdapPassword(acct, zlc, password);
       }
@@ -1552,7 +1393,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     } finally {
       ldapClient.closeContext(zlc);
 
-      if (!restoring && acct != null) {
+      if (acct != null) {
         for (PostCreateAccountListener listener : ProvisioningExt.getPostCreateAccountListeners()) {
           if (listener.enabled()) {
             listener.handle(acct);
@@ -2105,17 +1946,13 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     private final ZLdapContext zlc;
     private final String configBranchBaseDn;
     private final NamedEntry.Visitor visitor;
-    private final int maxResults;
     private final MakeObjectOpt makeObjOpt;
     private final String[] returnAttrs;
-
-    private final int total = 0;
 
     private SearchObjectsVisitor(
         LdapProvisioning prov,
         ZLdapContext zlc,
         NamedEntry.Visitor visitor,
-        int maxResults,
         MakeObjectOpt makeObjOpt,
         String[] returnAttrs) {
       super(false);
@@ -2124,7 +1961,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       this.zlc = zlc;
       configBranchBaseDn = prov.getDIT().configBranchBaseDN();
       this.visitor = visitor;
-      this.maxResults = maxResults;
       this.makeObjOpt = makeObjOpt;
       this.returnAttrs = returnAttrs;
     }
@@ -2141,11 +1977,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     @TODO
     private void doVisit(String dn, IAttributes ldapAttrs) throws ServiceException {
-      /* can this happen?  TODO: check
-      if (maxResults > 0 && total++ > maxResults) {
-          throw AccountServiceException.TOO_MANY_SEARCH_RESULTS("exceeded limit of "+maxResults, null);
-      }
-      */
 
       List<String> objectclass =
           ldapAttrs.getMultiAttrStringAsList(Provisioning.A_objectClass, CheckBinary.NOCHECK);
@@ -2242,7 +2073,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
       SearchObjectsVisitor searchObjectsVisitor =
           new SearchObjectsVisitor(
-              this, zlc, visitor, opts.getMaxResults(), opts.getMakeObjectOpt(), returnAttrs);
+              this, zlc, visitor, opts.getMakeObjectOpt(), returnAttrs);
 
       SearchLdapOptions searchObjectsOptions =
           new SearchLdapOptions(
@@ -2832,11 +2663,11 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       case id:
         return getDomainByIdInternal(key, null, option);
       case virtualHostname:
-        return getDomainByVirtualHostnameInternal(key, GetFromDomainCacheOption.BOTH);
+        return getDomainByVirtualHostnameInternal(key);
       case foreignName:
-        return getDomainByForeignNameInternal(key, GetFromDomainCacheOption.BOTH);
+        return getDomainByForeignNameInternal(key);
       case krb5Realm:
-        return getDomainByKrb5RealmInternal(key, GetFromDomainCacheOption.BOTH);
+        return getDomainByKrb5RealmInternal(key);
       default:
         return null;
     }
@@ -2886,11 +2717,11 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
    * @throws ServiceException
    */
   private Domain getDomainByIdFromCache(
-      String zimbraId, ZLdapContext zlc, GetFromDomainCacheOption option) {
+      String zimbraId) {
     if (zimbraId == null) {
       return null;
     }
-    Domain d = domainCache.getById(zimbraId, option);
+    Domain d = domainCache.getById(zimbraId, GetFromDomainCacheOption.POSITIVE);
     if (d instanceof DomainCache.NonExistingDomain) {
       return null;
     }
@@ -2922,8 +2753,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   private Domain getDomainByVirtualHostnameInternal(
-      String virtualHostname, GetFromDomainCacheOption option) throws ServiceException {
-    Domain d = domainCache.getByVirtualHostname(virtualHostname, option);
+      String virtualHostname) throws ServiceException {
+    Domain d = domainCache.getByVirtualHostname(virtualHostname, GetFromDomainCacheOption.BOTH);
     if (d instanceof DomainCache.NonExistingDomain) return null;
 
     LdapDomain domain = (LdapDomain) d;
@@ -2934,9 +2765,9 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     return domain;
   }
 
-  private Domain getDomainByForeignNameInternal(String foreignName, GetFromDomainCacheOption option)
+  private Domain getDomainByForeignNameInternal(String foreignName)
       throws ServiceException {
-    Domain d = domainCache.getByForeignName(foreignName, option);
+    Domain d = domainCache.getByForeignName(foreignName, GetFromDomainCacheOption.BOTH);
     if (d instanceof DomainCache.NonExistingDomain) return null;
 
     LdapDomain domain = (LdapDomain) d;
@@ -2947,9 +2778,9 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     return domain;
   }
 
-  private Domain getDomainByKrb5RealmInternal(String krb5Realm, GetFromDomainCacheOption option)
+  private Domain getDomainByKrb5RealmInternal(String krb5Realm)
       throws ServiceException {
-    Domain d = domainCache.getByKrb5Realm(krb5Realm, option);
+    Domain d = domainCache.getByKrb5Realm(krb5Realm, GetFromDomainCacheOption.BOTH);
     if (d instanceof DomainCache.NonExistingDomain) return null;
 
     LdapDomain domain = (LdapDomain) d;
@@ -2972,7 +2803,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     searcher.doSearch(filterFactory.allDomains(), DOMAINS_OBJECT_TYPE);
     List<String> cacheMisses = Lists.newArrayList();
     for (String zimbraId : collector.domains) {
-      Domain cachedDom = getDomainByIdFromCache(zimbraId, null, GetFromDomainCacheOption.POSITIVE);
+      Domain cachedDom = getDomainByIdFromCache(zimbraId);
       if (cachedDom == null) {
         cacheMisses.add(zimbraId);
       } else {
@@ -3770,23 +3601,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
             }
 
             @Override
-            public void createEntry(String dn, Map<String, Object> attrs) throws ServiceException {
-
-              ZMutableEntry entry = ldapClient.createMutableEntry();
-              entry.mapToAttrs(attrs);
-              entry.setDN(dn);
-
-              ZLdapContext ldapContext = toZLdapContext();
-              ldapContext.createEntry(entry);
-            }
-
-            @Override
-            public void deleteEntry(String dn) throws ServiceException {
-              ZLdapContext ldapContext = toZLdapContext();
-              ldapContext.deleteEntry(dn);
-            }
-
-            @Override
             public void renameEntry(String oldDn, String newDn) throws ServiceException {
               ZLdapContext ldapContext = toZLdapContext();
               ldapContext.renameEntry(oldDn, newDn);
@@ -4109,14 +3923,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   private Server getServerByNameInternal(String name) throws ServiceException {
-    return getServerByName(name, false);
-  }
-
-  private Server getServerByName(String name, boolean nocache) throws ServiceException {
-    if (!nocache) {
-      Server s = serverCache.getByName(name);
-      if (s != null) return s;
-    }
+    Server cached = serverCache.getByName(name);
+    if (cached != null) return cached;
 
     try {
       String dn = mDIT.serverNameToDN(name);
@@ -4617,14 +4425,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     deleteDistributionList(dl);
   }
 
-  private void deleteDistributionList(LdapDistributionList dl) throws ServiceException {
-    deleteDistributionList(dl, false);
-  }
-
-  private void deleteDistributionList(LdapDistributionList dl, boolean cascadeDelete)
+  private void deleteDistributionList(LdapDistributionList dl)
       throws ServiceException {
-    // check if cascadeDelete is true. If it's true, delete all subgroups.
-
     String zimbraId = dl.getId();
 
     // make a copy of all addrs of this DL, after the delete all aliases on this dl
@@ -4671,24 +4473,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     PermissionCache.invalidateCache();
   }
 
-  @Override
-  public void deleteAddressList(String addressListId) throws ServiceException {
-    AddressListInfo adl = getAddressListById(addressListId);
-    if (adl == null) {
-      throw AccountServiceException.NO_SUCH_ADDRESS_LIST(addressListId);
-    }
-    ZLdapContext zlc = null;
-    try {
-      zlc = ldapClient.getContext(LdapServerType.MASTER, LdapUsage.DELETE_ADDRESSLIST);
-      zlc.deleteEntry(adl.getDn());
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE(
-          String.format("unable to purge address list: %s", addressListId), e);
-    } finally {
-      ldapClient.closeContext(zlc);
-    }
-  }
-
   private DistributionList getDistributionListByNameInternal(String listAddress)
       throws ServiceException {
     listAddress = IDNUtil.toAsciiEmail(listAddress);
@@ -4728,8 +4512,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     groupCache.put(group);
   }
 
-  private DistributionList getDLFromCache(Key.DistributionListBy keyType, String key) {
-    Group group = getGroupFromCache(keyType, key);
+  private DistributionList getDLFromCacheById(String key) {
+    Group group = getGroupFromCache(DistributionListBy.id, key);
     if (group instanceof DistributionList) {
       return (DistributionList) group;
     } else {
@@ -4841,7 +4625,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     @Override
     public void visit(String dn, Map<String, Object> attrs, IAttributes ldapAttrs) {
-      String[] zimbraACE = getMultiAttrString(attrs, Provisioning.A_zimbraACE);
+      String[] zimbraACE = getAces(attrs);
       if (zimbraACE != null) {
         for (String ace : zimbraACE) {
           // expect form : <grantee> <granteeType> <right>
@@ -4858,8 +4642,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       }
     }
 
-    private String[] getMultiAttrString(Map<String, Object> attrs, String attrName) {
-      Object obj = attrs.get(attrName);
+    private String[] getAces(Map<String, Object> attrs) {
+      Object obj = attrs.get(ZAttrProvisioning.A_zimbraACE);
       if (obj instanceof String) {
         return new String[] {(String) obj};
       } else {
@@ -4991,9 +4775,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
   private Server getLocalServer(boolean allowAbsent) throws ServiceException {
     String hostname = LC.zimbra_server_hostname.value();
-    if (hostname == null) {
-      Zimbra.halt("zimbra_server_hostname not specified in localconfig.xml");
-    }
     Server local = getServerByNameInternal(hostname);
     if (allowAbsent) {
       return local;
@@ -5006,13 +4787,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
   public static final long TIMESTAMP_WINDOW = Constants.MILLIS_PER_MINUTE * 5;
 
-  private void checkAccountStatus(Account acct, Map<String, Object> authCtxt)
-      throws ServiceException {
-    checkAccountStatus(acct, authCtxt, Boolean.FALSE);
-  }
-
-  private void checkAccountStatus(Account acct, Map<String, Object> authCtxt, boolean ignoreLockout)
-      throws ServiceException {
+  private Account reloadAccount(Account acct) throws ServiceException {
     /*
      * We no longer do this reload(see bug 18981):
      *     Stale data can be read back if there are replication delays and the account is
@@ -5044,7 +4819,12 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     if (!Provisioning.getInstance().onLocalServer(acct)) {
       reload(acct, false); // reload from the replica
     }
+    return acct;
+  }
 
+  private Account failOnInactiveStatus(
+      Account acct, Map<String, Object> authCtxt, boolean ignoreLockout)
+      throws ServiceException {
     String accountStatus = acct.getAccountStatus(Provisioning.getInstance());
     if (accountStatus == null) {
       throw AuthFailedServiceException.AUTH_FAILED(
@@ -5055,14 +4835,18 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       throw AccountServiceException.MAINTENANCE_MODE();
     }
 
-    if (!ignoreLockout
-        && !(accountStatus.equals(Provisioning.ACCOUNT_STATUS_ACTIVE)
-            || accountStatus.equals(Provisioning.ACCOUNT_STATUS_LOCKOUT))) {
-      throw AuthFailedServiceException.AUTH_FAILED(
-          acct.getName(),
-          AuthMechanism.namePassedIn(authCtxt),
-          "account(or domain) status is " + accountStatus);
+    if (ignoreLockout || allowsLogin(accountStatus)) {
+      return acct;
     }
+    throw AuthFailedServiceException.AUTH_FAILED(
+        acct.getName(),
+        AuthMechanism.namePassedIn(authCtxt),
+        "account(or domain) status is " + accountStatus);
+  }
+
+  private static boolean allowsLogin(String accountStatus) {
+    return accountStatus.equals(Provisioning.ACCOUNT_STATUS_ACTIVE)
+        || accountStatus.equals(Provisioning.ACCOUNT_STATUS_LOCKOUT);
   }
 
   @Override
@@ -5150,7 +4934,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       boolean admin,
       Map<String, Object> authCtxt)
       throws ServiceException {
-    checkAccountStatus(acct, authCtxt);
+    failOnInactiveStatus(reloadAccount(acct), authCtxt, false);
     verifyPreAuth(
         Provisioning.getInstance().getDomain(acct),
         acct.getName(),
@@ -5317,10 +5101,15 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   private void authAccount(
       Account acct, String password, boolean checkPasswordPolicy, Map<String, Object> authCtxt)
       throws ServiceException {
-    checkAccountStatus(acct, authCtxt);
+    final Account account = reloadAccount(acct);
+    if (Provisioning.ACCOUNT_STATUS_MAINTENANCE.equals(account.getAccountStatus(this))) {
+      verifyPassword(account, password, AuthMechanism.newInstance(account, authCtxt), authCtxt);
+      throw AccountServiceException.MAINTENANCE_MODE();
+    }
+    failOnInactiveStatus(account, authCtxt, false);
 
-    AuthMechanism authMech = AuthMechanism.newInstance(acct, authCtxt);
-    verifyPassword(acct, password, authMech, authCtxt);
+    AuthMechanism authMech = AuthMechanism.newInstance(account, authCtxt);
+    verifyPassword(account, password, authMech, authCtxt);
 
     // true:  authenticating
     // false: changing password (we do *not* want to update last login in this case)
@@ -5328,10 +5117,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     if (authMech.checkPasswordAging()) {
       // below this point, the only fault that may be thrown is CHANGE_PASSWORD
-      int maxAge = acct.getIntAttr(Provisioning.A_zimbraPasswordMaxAge, 0);
+      int maxAge = account.getIntAttr(Provisioning.A_zimbraPasswordMaxAge, 0);
       if (maxAge > 0) {
         Date lastChange =
-            acct.getGeneralizedTimeAttr(Provisioning.A_zimbraPasswordModifiedTime, null);
+            account.getGeneralizedTimeAttr(Provisioning.A_zimbraPasswordModifiedTime, null);
         if (lastChange != null) {
           long last = lastChange.getTime();
           long curr = System.currentTimeMillis();
@@ -5340,17 +5129,17 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         }
       }
 
-      boolean mustChange = acct.getBooleanAttr(Provisioning.A_zimbraPasswordMustChange, false);
+      boolean mustChange = account.getBooleanAttr(Provisioning.A_zimbraPasswordMustChange, false);
       if (mustChange) throw AccountServiceException.CHANGE_PASSWORD();
     }
 
     // update/check last logon
-    updateLastLogon(acct);
+    updateLastLogon(account);
   }
 
   private void recoveryCodeBasedAuthAccount(
       Account acct, String recoveryCode, Map<String, Object> authCtxt) throws ServiceException {
-    checkAccountStatus(acct, authCtxt, Boolean.TRUE);
+    failOnInactiveStatus(reloadAccount(acct), authCtxt, true);
     ResetPasswordUtil.validateFeatureResetPasswordStatus(acct);
     verifyPassword(acct, recoveryCode, null, authCtxt);
     acct.unsetResetPasswordRecoveryCode();
@@ -5461,7 +5250,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
   private void ssoAuth(Account acct, Map<String, Object> authCtxt) throws ServiceException {
 
-    checkAccountStatus(acct, authCtxt);
+    failOnInactiveStatus(reloadAccount(acct), authCtxt, false);
 
     LdapLockoutPolicy lockoutPolicy = new LdapLockoutPolicy(this, acct);
     try {
@@ -5480,7 +5269,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     updateLastLogon(acct);
   }
 
-  private void updateLastLogon(Account acct) throws ServiceException {
+  private void updateLastLogon(Account acct) {
     try {
       Config config = Provisioning.getInstance().getConfig();
       long freq = config.getLastLogonTimestampFrequency();
@@ -5500,27 +5289,27 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     }
   }
 
-  private static Provisioning.Result toResult(ServiceException e, String dn) {
+  private static Provisioning.Result toResult(ServiceException e) {
     Throwable cause = e.getCause();
 
     if (cause instanceof IOException) {
-      return Check.toResult((IOException) cause, dn);
+      return Check.toResult((IOException) cause, "");
     } else if (e instanceof LdapException) {
       LdapException ldapException = (LdapException) e;
       Throwable detail = ldapException.getDetail();
       if (detail instanceof IOException) {
-        return Check.toResult((IOException) detail, dn);
+        return Check.toResult((IOException) detail, "");
       } else if (ldapException instanceof LdapEntryNotFoundException
           || detail instanceof LdapEntryNotFoundException) {
-        return new Provisioning.Result(Check.STATUS_NAME_NOT_FOUND, e, dn);
+        return new Provisioning.Result(Check.STATUS_NAME_NOT_FOUND, e, "");
       } else if (ldapException instanceof LdapInvalidSearchFilterException
           || detail instanceof LdapInvalidSearchFilterException) {
-        return new Provisioning.Result(Check.STATUS_INVALID_SEARCH_FILTER, e, dn);
+        return new Provisioning.Result(Check.STATUS_INVALID_SEARCH_FILTER, e, "");
       }
     }
 
     // return a generic error for all other causes
-    return new Provisioning.Result(Check.STATUS_AUTH_FAILED, e, dn);
+    return new Provisioning.Result(Check.STATUS_AUTH_FAILED, e, "");
   }
 
   private void ldapAuthenticate(
@@ -5623,8 +5412,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     // TODO, need admin UI work for zimbraAuthLdapStartTlsEnabled
     String startTLSEnabled = (String) attrs.get(Provisioning.A_zimbraAuthLdapStartTlsEnabled);
-    boolean requireStartTLS =
-        startTLSEnabled == null ? false : ProvisioningConstants.TRUE.equals(startTLSEnabled);
+    boolean requireStartTLS = ProvisioningConstants.TRUE.equals(startTLSEnabled);
 
     try {
       String searchFilter = (String) attrs.get(Provisioning.A_zimbraAuthLdapSearchFilter);
@@ -5657,7 +5445,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
               + Provisioning.A_zimbraAuthLdapBindDn,
           null);
     } catch (ServiceException e) {
-      return toResult(e, "");
+      return toResult(e);
     }
   }
 
@@ -5688,7 +5476,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
       return new Provisioning.GalResult(Check.STATUS_OK, "", result.getMatches());
     } catch (ServiceException e) {
-      return toResult(e, "");
+      return toResult(e);
     }
   }
 
@@ -5877,14 +5665,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   @Override
   public void changePassword(Account acct, String currentPassword, String newPassword)
       throws ServiceException {
-    changePassword(acct, currentPassword, newPassword, false);
-  }
-
-  @Override
-  public void changePassword(
-      Account acct, String currentPassword, String newPassword, boolean dryRun)
-      throws ServiceException {
-    this.changePassword(acct, currentPassword, newPassword, dryRun, null);
+    changePassword(acct, currentPassword, newPassword, false, null);
   }
 
   @Override
@@ -5992,10 +5773,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     checkPasswordStrength(password, acct, null, null);
   }
 
-  private int getInt(Account acct, Cos cos, ZMutableEntry entry, String name, int defaultValue)
+  private int getInt(Account acct, Cos cos, ZMutableEntry entry, String name)
       throws ServiceException {
     if (acct != null) {
-      return acct.getIntAttr(name, defaultValue);
+      return acct.getIntAttr(name, 0);
     }
 
     try {
@@ -6004,14 +5785,14 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         try {
           return Integer.parseInt(v);
         } catch (NumberFormatException e) {
-          return defaultValue;
+          return 0;
         }
       }
     } catch (ServiceException ne) {
       throw ServiceException.FAILURE(ne.getMessage(), ne);
     }
 
-    return cos.getIntAttr(name, defaultValue);
+    return cos.getIntAttr(name, 0);
   }
 
   private String getString(Account acct, Cos cos, ZMutableEntry entry, String name)
@@ -6043,14 +5824,14 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
    */
   private void checkPasswordStrength(String password, Account acct, Cos cos, ZMutableEntry entry)
       throws ServiceException {
-    int minLength = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinLength, 0);
+    int minLength = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinLength);
     if (minLength > 0 && password.length() < minLength) {
       throw AccountServiceException.INVALID_PASSWORD(
           "too short",
           new Argument(Provisioning.A_zimbraPasswordMinLength, minLength, Argument.Type.NUM));
     }
 
-    int maxLength = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMaxLength, 0);
+    int maxLength = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMaxLength);
     if (maxLength > 0 && password.length() > maxLength) {
       throw AccountServiceException.INVALID_PASSWORD(
           "too long",
@@ -6068,13 +5849,13 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       }
     }
 
-    int minUpperCase = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinUpperCaseChars, 0);
-    int minLowerCase = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinLowerCaseChars, 0);
-    int minNumeric = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinNumericChars, 0);
+    int minUpperCase = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinUpperCaseChars);
+    int minLowerCase = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinLowerCaseChars);
+    int minNumeric = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinNumericChars);
     int minPunctuation =
-        getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinPunctuationChars, 0);
-    int minAlpha = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinAlphaChars, 0);
-    int minNumOrPunc = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinDigitsOrPuncs, 0);
+        getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinPunctuationChars);
+    int minAlpha = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinAlphaChars);
+    int minNumOrPunc = getInt(acct, cos, entry, Provisioning.A_zimbraPasswordMinDigitsOrPuncs);
 
     String allowedChars = getString(acct, cos, entry, Provisioning.A_zimbraPasswordAllowedChars);
     Pattern allowedCharsPattern = null;
@@ -6337,140 +6118,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   @Override
-  public Zimlet getZimlet(String name) throws ServiceException {
-    return getZimlet(name, null, true);
-  }
-
-  private Zimlet getFromCache(Key.ZimletBy keyType, String key) {
-    switch (keyType) {
-      case name:
-        return zimletCache.getByName(key);
-      case id:
-        return zimletCache.getById(key);
-      default:
-        return null;
-    }
-  }
-
-  Zimlet lookupZimlet(String name, ZLdapContext zlc) throws ServiceException {
-    return getZimlet(name, zlc, false);
-  }
-
-  private Zimlet getZimlet(String name, ZLdapContext initZlc, boolean useZimletCache)
-      throws ServiceException {
-
-    LdapZimlet zimlet = null;
-    if (useZimletCache) {
-      zimlet = zimletCache.getByName(name);
-    }
-
-    if (zimlet != null) {
-      return zimlet;
-    }
-
-    try {
-      String dn = mDIT.zimletNameToDN(name);
-      ZAttributes attrs =
-          helper.getAttributes(initZlc, LdapServerType.REPLICA, LdapUsage.GET_ZIMLET, dn, null);
-      zimlet = new LdapZimlet(dn, attrs, this);
-      if (useZimletCache) {
-        ZimletUtil.reloadZimlet(name);
-        zimletCache.put(
-            zimlet); // put LdapZimlet into the cache after successful ZimletUtil.reloadZimlet()
-      }
-      return zimlet;
-    } catch (LdapEntryNotFoundException e) {
-      return null;
-    } catch (ServiceException ne) {
-      throw ServiceException.FAILURE("unable to get zimlet: " + name, ne);
-    } catch (ZimletException ze) {
-      throw ServiceException.FAILURE("unable to load zimlet: " + name, ze);
-    }
-  }
-
-  @Override
-  public List<Zimlet> listAllZimlets() throws ServiceException {
-    List<Zimlet> result = new ArrayList<>();
-
-    try {
-      ZSearchResultEnumeration ne =
-          helper.searchDir(
-              mDIT.zimletBaseDN(),
-              filterFactory.allZimlets(),
-              ZSearchControls.SEARCH_CTLS_SUBTREE());
-      while (ne.hasMore()) {
-        ZSearchResultEntry sr = ne.next();
-        result.add(new LdapZimlet(sr.getDN(), sr.getAttributes(), this));
-      }
-      ne.close();
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE("unable to list all zimlets", e);
-    }
-
-    Collections.sort(result);
-    return result;
-  }
-
-  @Override
-  public Zimlet createZimlet(String name, Map<String, Object> zimletAttrs) throws ServiceException {
-    name = name.toLowerCase().trim();
-
-    CallbackContext callbackContext = new CallbackContext(CallbackContext.Op.CREATE);
-    LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).preModify(zimletAttrs, null, callbackContext, true);
-
-    ZLdapContext zlc = null;
-    try {
-      zlc = ldapClient.getContext(LdapServerType.MASTER, LdapUsage.CREATE_ZIMLET);
-
-      String hasKeyword = LdapConstants.LDAP_FALSE;
-      if (zimletAttrs.containsKey(A_zimbraZimletKeyword)) {
-        hasKeyword = ProvisioningConstants.TRUE;
-      }
-
-      ZMutableEntry entry = ldapClient.createMutableEntry();
-      entry.mapToAttrs(zimletAttrs);
-
-      entry.setAttr(A_objectClass, "zimbraZimletEntry");
-      entry.setAttr(A_zimbraZimletEnabled, ProvisioningConstants.FALSE);
-      entry.setAttr(A_zimbraZimletIndexingEnabled, hasKeyword);
-      entry.setAttr(A_zimbraCreateTimestamp, LdapDateUtil.toGeneralizedTime(new Date()));
-
-      String dn = mDIT.zimletNameToDN(name);
-      entry.setDN(dn);
-      zlc.createEntry(entry);
-
-      Zimlet zimlet = lookupZimlet(name, zlc);
-      LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).postModify(zimletAttrs, zimlet, callbackContext);
-      return zimlet;
-    } catch (LdapEntryAlreadyExistException nabe) {
-      throw AccountServiceException.ZIMLET_EXISTS(name);
-    } catch (LdapException | AccountServiceException e) {
-      throw e;
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE("unable to create zimlet: " + name, e);
-    } finally {
-      ldapClient.closeContext(zlc);
-    }
-  }
-
-  @Override
-  public void deleteZimlet(String name) throws ServiceException {
-    ZLdapContext zlc = null;
-    try {
-      zlc = ldapClient.getContext(LdapServerType.MASTER, LdapUsage.DELETE_ZIMLET);
-      LdapZimlet zimlet = (LdapZimlet) getZimlet(name, zlc, true);
-      if (zimlet != null) {
-        zimletCache.remove(zimlet);
-        zlc.deleteEntry(zimlet.getDN());
-      }
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE("unable to delete zimlet: " + name, e);
-    } finally {
-      ldapClient.closeContext(zlc);
-    }
-  }
-
-  @Override
   public CalendarResource createCalendarResource(
       String emailAddress, String password, Map<String, Object> calResAttrs)
       throws ServiceException {
@@ -6490,9 +6137,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
             password,
             calResAttrs,
             specialAttrs,
-            ocs.toArray(new String[0]),
-            false,
-            null);
+            ocs.toArray(new String[0]));
 
     LdapCalendarResource resource =
         (LdapCalendarResource) getCalendarResourceById(acct.getId(), true);
@@ -6822,7 +6467,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       for (DistributionList group : directGroups) {
         String groupId = group.getId();
         directGroupIds.add(groupId);
-        DistributionList cached = getDLFromCache(Key.DistributionListBy.id, groupId);
+        DistributionList cached = getDLFromCacheById(groupId);
         if (cached == null) {
           putInGroupCache(group);
           directGroupsToReturn.add(group);
@@ -7087,83 +6732,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   @Override
-  public List<AddressListInfo> getAllAddressLists(Domain domain, boolean activeOnly)
-      throws ServiceException {
-    LdapEntry ldapEntry =
-        (LdapEntry) (domain instanceof LdapEntry ? domain : getDomainById(domain.getId()));
-    if (ldapEntry == null) {
-      throw AccountServiceException.NO_SUCH_DOMAIN(domain.getName());
-    }
-
-    List<AddressListInfo> result =
-        getAddressListByQuery(ldapEntry.getDN(), filterFactory.allAddressLists(), activeOnly);
-    result = Collections.unmodifiableList(result);
-    return result;
-  }
-
-  private List<AddressListInfo> getAddressListByQuery(
-      String base, ZLdapFilter filter, boolean activeOnly) throws ServiceException {
-    return getAddressListByQuery(base, filter, activeOnly, Boolean.FALSE);
-  }
-
-  private List<AddressListInfo> getAddressListByQuery(
-      String base, ZLdapFilter filter, boolean activeOnly, boolean getDN) throws ServiceException {
-    List<AddressListInfo> result = new ArrayList<>();
-    try {
-      ZSearchResultEnumeration ne =
-          helper.searchDir(
-              base, filter, ZSearchControls.SEARCH_CTLS_SUBTREE(), null, LdapServerType.REPLICA);
-      while (ne.hasMore()) {
-        ZSearchResultEntry sr = ne.next();
-        if (getDN) {
-          AddressListInfo adl = new AddressListInfo(sr.getDN());
-          result.add(adl);
-        } else {
-          ZAttributes attrs = sr.getAttributes();
-          if (attrs != null) {
-            boolean active =
-                Boolean.parseBoolean(attrs.getAttrString(Provisioning.A_zimbraIsAddressListActive));
-            boolean addToRes = activeOnly ? active : Boolean.TRUE;
-            if (addToRes) {
-              AddressListInfo adl =
-                  new AddressListInfo(
-                      attrs.getAttrString(Provisioning.A_zimbraId),
-                      attrs.getAttrString(Provisioning.A_uid),
-                      attrs.getAttrString(Provisioning.A_description));
-              if (!activeOnly) {
-                adl.setActive(active);
-                adl.setGalFilter(attrs.getAttrString(Provisioning.A_zimbraAddressListGalFilter));
-                adl.setLdapFilter(attrs.getAttrString(Provisioning.A_zimbraAddressListLdapFilter));
-              }
-              result.add(adl);
-            }
-          }
-        }
-      }
-      ne.close();
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE(
-          "unable to lookup address lists via query: "
-              + filter.toFilterString()
-              + " message: "
-              + e.getMessage(),
-          e);
-    }
-    return result;
-  }
-
-  private AddressListInfo getAddressListById(String zimbraId) throws ServiceException {
-    AddressListInfo adl = null;
-    List<AddressListInfo> adlList =
-        getAddressListByQuery(
-            mDIT.mailBranchBaseDN(), filterFactory.addressListById(zimbraId), false, true);
-    if (adlList.size() != 0) {
-      adl = adlList.get(0);
-    }
-    return adl;
-  }
-
-  @Override
   public SearchGalResult autoCompleteGal(
       Domain domain, String query, GalSearchType type, int limit, GalContact.Visitor visitor)
       throws ServiceException {
@@ -7230,16 +6798,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
   private static class LdapOnlyGalSearchResultCallback extends GalSearchResultCallback {
     GalContact.Visitor visitor;
-    String newToken;
-    boolean hasMore;
 
     LdapOnlyGalSearchResultCallback(GalSearchParams params, GalContact.Visitor visitor) {
       super(params);
       this.visitor = visitor;
-    }
-
-    private String getNewToken() {
-      return newToken;
     }
 
     @Override
@@ -7254,12 +6816,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     @Override
     public void setNewToken(String newToken) {
-      this.newToken = newToken;
     }
 
     @Override
     public void setHasMoreResult(boolean more) {
-      this.hasMore = more;
     }
 
     @Override
@@ -7307,17 +6867,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   public SearchGalResult searchGal(
       Domain d, String n, GalSearchType type, GalMode galMode, String token)
       throws ServiceException {
-    return searchGal(d, n, type, galMode, token, null);
-  }
-
-  private SearchGalResult searchGal(
-      Domain d,
-      String n,
-      GalSearchType type,
-      GalMode galMode,
-      String token,
-      GalContact.Visitor visitor)
-      throws ServiceException {
     GalOp galOp = token != null ? GalOp.sync : GalOp.search;
     // escape user-supplied string
     n = LdapUtil.escapeSearchFilterArg(n);
@@ -7327,36 +6876,36 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
             ? 0
             : d.getIntAttr(Provisioning.A_zimbraGalMaxResults, DEFAULT_GAL_MAX_RESULTS);
     if (type == GalSearchType.resource)
-      return searchResourcesGal(d, n, maxResults, token, galOp, visitor);
+      return searchResourcesGal(d, n, maxResults, token, galOp, null);
     else if (type == GalSearchType.group)
-      return searchGroupsGal(d, n, maxResults, null, galOp, null);
+      return searchGroupsGal(d, n, maxResults, galOp);
 
     GalMode mode =
         galMode != null ? galMode : GalMode.fromString(d.getAttr(Provisioning.A_zimbraGalMode));
     SearchGalResult results = null;
     if (mode == null || mode == GalMode.zimbra) {
-      results = searchZimbraGal(d, n, maxResults, token, galOp, visitor);
+      results = searchZimbraGal(d, n, maxResults, token, galOp, null);
     } else if (mode == GalMode.ldap) {
-      results = searchLdapGal(d, n, maxResults, token, galOp, visitor);
+      results = searchLdapGal(d, n, maxResults, token, galOp, null);
     } else if (mode == GalMode.both) {
-      results = searchZimbraGal(d, n, maxResults / 2, token, galOp, visitor);
-      SearchGalResult ldapResults = searchLdapGal(d, n, maxResults / 2, token, galOp, visitor);
+      results = searchZimbraGal(d, n, maxResults / 2, token, galOp, null);
+      SearchGalResult ldapResults = searchLdapGal(d, n, maxResults / 2, token, galOp, null);
       if (ldapResults != null) {
         results.addMatches(ldapResults);
         results.setToken(LdapUtil.getLaterTimestamp(results.getToken(), ldapResults.getToken()));
       }
     } else {
-      results = searchZimbraGal(d, n, maxResults, token, galOp, visitor);
+      results = searchZimbraGal(d, n, maxResults, token, galOp, null);
     }
     if (results == null)
-      results = SearchGalResult.newSearchGalResult(visitor); // should really not be null by now
+      results = SearchGalResult.newSearchGalResult(null); // should really not be null by now
 
     if (type == GalSearchType.all) {
       SearchGalResult resourceResults = null;
-      if (maxResults == 0) resourceResults = searchResourcesGal(d, n, 0, token, galOp, visitor);
+      if (maxResults == 0) resourceResults = searchResourcesGal(d, n, 0, token, galOp, null);
       else {
         int room = maxResults - results.getNumMatches();
-        if (room > 0) resourceResults = searchResourcesGal(d, n, room, token, galOp, visitor);
+        if (room > 0) resourceResults = searchResourcesGal(d, n, room, token, galOp, null);
       }
       if (resourceResults != null) {
         results.addMatches(resourceResults);
@@ -7409,10 +6958,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   private SearchGalResult searchGroupsGal(
-      Domain d, String n, int maxResults, String token, GalOp galOp, GalContact.Visitor visitor)
+      Domain d, String n, int maxResults, GalOp galOp)
       throws ServiceException {
     return searchZimbraWithNamedFilter(
-        d, galOp, GalNamedFilter.getZimbraGroupFilter(galOp), n, maxResults, token, visitor);
+        d, galOp, GalNamedFilter.getZimbraGroupFilter(galOp), n, maxResults, null, null);
   }
 
   private SearchGalResult searchZimbraGal(
@@ -7679,8 +7228,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       add(primary);
     }
 
-    void setIsAccount(boolean isAccount) {
-      mIsAccount = isAccount;
+    void setIsAccount() {
+      mIsAccount = true;
     }
 
     void add(String addr) {
@@ -7722,7 +7271,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       // when dealing with distribution list members.
       Account acct = getAccountByName(name, false, false);
       if (acct != null) {
-        addrs.setIsAccount(true);
+        addrs.setIsAccount();
         primary = acct.getName();
         aliases = acct.getMailAlias();
       } else {
@@ -7793,19 +7342,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   public Identity createIdentity(
       Account account, String identityName, Map<String, Object> identityAttrs)
       throws ServiceException {
-    return createIdentity(account, identityName, identityAttrs, false);
-  }
-
-  @Override
-  public Identity restoreIdentity(
-      Account account, String identityName, Map<String, Object> identityAttrs)
-      throws ServiceException {
-    return createIdentity(account, identityName, identityAttrs, true);
-  }
-
-  private Identity createIdentity(
-      Account account, String identityName, Map<String, Object> identityAttrs, boolean restoring)
-      throws ServiceException {
     removeAttrIgnoreCase("objectclass", identityAttrs);
     validateIdentityAttrs(identityAttrs);
 
@@ -7823,9 +7359,8 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     account.setCachedData(IDENTITY_LIST_CACHE_KEY, null);
 
-    boolean checkImmutable = !restoring;
     CallbackContext callbackContext = new CallbackContext(CallbackContext.Op.CREATE);
-    LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).preModify(identityAttrs, null, callbackContext, checkImmutable);
+    LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).preModify(identityAttrs, null, callbackContext, true);
 
     ZLdapContext zlc = null;
     try {
@@ -8071,19 +7606,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   public Signature createSignature(
       Account account, String signatureName, Map<String, Object> signatureAttrs)
       throws ServiceException {
-    return createSignature(account, signatureName, signatureAttrs, false);
-  }
-
-  @Override
-  public Signature restoreSignature(
-      Account account, String signatureName, Map<String, Object> signatureAttrs)
-      throws ServiceException {
-    return createSignature(account, signatureName, signatureAttrs, true);
-  }
-
-  private Signature createSignature(
-      Account account, String signatureName, Map<String, Object> signatureAttrs, boolean restoring)
-      throws ServiceException {
     signatureName = signatureName.trim();
     removeAttrIgnoreCase("objectclass", signatureAttrs);
     validateSignatureAttrs(signatureAttrs);
@@ -8126,11 +7648,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     account.setCachedData(SIGNATURE_LIST_CACHE_KEY, null);
 
-    boolean checkImmutable = !restoring;
     CallbackContext callbackContext = new CallbackContext(CallbackContext.Op.CREATE);
     callbackContext.setData(
         DataKey.MAX_SIGNATURE_LEN, String.valueOf(account.getMailSignatureMaxLength()));
-    LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).preModify(signatureAttrs, null, callbackContext, checkImmutable);
+    LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).preModify(signatureAttrs, null, callbackContext, true);
 
     if (signatureId == null) {
       signatureId = LdapUtil.generateUUID();
@@ -8456,28 +7977,10 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   @Override
   public DataSource createDataSource(
       Account account,
-      DataSourceType type,
-      String dataSourceName,
-      Map<String, Object> attrs,
-      boolean passwdAlreadyEncrypted)
-      throws ServiceException {
-    return createDataSource(account, type, dataSourceName, attrs, passwdAlreadyEncrypted, false);
-  }
-
-  @Override
-  public DataSource restoreDataSource(
-      Account account, DataSourceType dsType, String dsName, Map<String, Object> dataSourceAttrs)
-      throws ServiceException {
-    return createDataSource(account, dsType, dsName, dataSourceAttrs, true, true);
-  }
-
-  private DataSource createDataSource(
-      Account account,
       DataSourceType dsType,
       String dsName,
       Map<String, Object> dataSourceAttrs,
-      boolean passwdAlreadyEncrypted,
-      boolean restoring)
+      boolean passwdAlreadyEncrypted)
       throws ServiceException {
     removeAttrIgnoreCase("objectclass", dataSourceAttrs);
     LdapEntry ldapEntry =
@@ -8497,10 +8000,9 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     account.setCachedData(DATA_SOURCE_LIST_CACHE_KEY, null);
 
-    boolean checkImmutable = !restoring;
     CallbackContext callbackContext = new CallbackContext(CallbackContext.Op.CREATE);
     LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance())
-        .preModify(dataSourceAttrs, null, callbackContext, checkImmutable);
+        .preModify(dataSourceAttrs, null, callbackContext, true);
 
     ZLdapContext zlc = null;
     try {
@@ -8857,7 +8359,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         flushCache(CacheEntryType.domain, null);
         flushCache(CacheEntryType.mime, null);
         flushCache(CacheEntryType.server, null);
-        flushCache(CacheEntryType.zimlet, null);
         break;
       case account:
         if (entries != null) {
@@ -8963,14 +8464,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         } else serverCache.clear();
         return;
       case zimlet:
-        if (entries != null) {
-          for (CacheEntry entry : entries) {
-            Key.ZimletBy zimletBy =
-                (entry.mEntryBy == Key.CacheEntryBy.id) ? Key.ZimletBy.id : Key.ZimletBy.name;
-            Zimlet zimlet = getFromCache(zimletBy, entry.mEntryIdentity);
-            if (zimlet != null) reload(zimlet, false);
-          }
-        } else zimletCache.clear();
         return;
       default:
         throw ServiceException.INVALID_REQUEST("invalid cache type " + type, null);
@@ -9330,26 +8823,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     return ldapClient;
   }
 
-  @Override
-  public void dumpLdapSchema(PrintWriter writer) throws ServiceException {
-    ZLdapContext zlc = null;
-    try {
-      zlc = ldapClient.getContext(LdapServerType.MASTER, LdapUsage.GET_SCHEMA);
-      ZLdapSchema schema = zlc.getSchema();
-
-      for (ZLdapSchema.ZObjectClassDefinition oc : schema.getObjectClasses()) {
-        writer.println(oc.getName());
-      }
-
-      // TODO print more stuff
-
-    } catch (ServiceException e) {
-      ZimbraLog.account.warn("unable to get LDAP schema", e);
-    } finally {
-      ldapClient.closeContext(zlc);
-    }
-  }
-
   /*
    * returns if any one of addrs is an email address on the system
    */
@@ -9427,7 +8900,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     if (group.isDynamic()) {
       deleteDynamicGroup((LdapDynamicGroup) group);
     } else {
-      deleteDistributionList((LdapDistributionList) group, cascadeDelete);
+      deleteDistributionList((LdapDistributionList) group);
     }
   }
 
@@ -9657,13 +9130,13 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       throws ServiceException {
     switch (keyType) {
       case id:
-        return getGroupById(key, null, basicAttrsOnly, loadFromMaster);
+        return getGroupById(key, basicAttrsOnly, loadFromMaster);
       case name:
-        Group group = getGroupByName(key, null, basicAttrsOnly, loadFromMaster);
+        Group group = getGroupByName(key, basicAttrsOnly, loadFromMaster);
         if (group == null) {
           String localDomainAddr = getEmailAddrByDomainAlias(key);
           if (localDomainAddr != null) {
-            group = getGroupByName(localDomainAddr, null, basicAttrsOnly, loadFromMaster);
+            group = getGroupByName(localDomainAddr, basicAttrsOnly, loadFromMaster);
           }
         }
         return group;
@@ -9673,27 +9146,27 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   private Group getGroupById(
-      String zimbraId, ZLdapContext zlc, boolean basicAttrsOnly, boolean loadFromMaster)
+      String zimbraId, boolean basicAttrsOnly, boolean loadFromMaster)
       throws ServiceException {
-    return getGroupByQuery(filterFactory.groupById(zimbraId), zlc, basicAttrsOnly, loadFromMaster);
+    return getGroupByQuery(filterFactory.groupById(zimbraId), basicAttrsOnly, loadFromMaster);
   }
 
   private Group getGroupByName(
-      String groupAddress, ZLdapContext zlc, boolean basicAttrsOnly, boolean loadFromMaster)
+      String groupAddress, boolean basicAttrsOnly, boolean loadFromMaster)
       throws ServiceException {
     groupAddress = IDNUtil.toAsciiEmail(groupAddress);
     return getGroupByQuery(
-        filterFactory.groupByName(groupAddress), zlc, basicAttrsOnly, loadFromMaster);
+        filterFactory.groupByName(groupAddress), basicAttrsOnly, loadFromMaster);
   }
 
   private Group getGroupByQuery(
-      ZLdapFilter filter, ZLdapContext initZlc, boolean basicAttrsOnly, boolean loadFromMaster)
+      ZLdapFilter filter, boolean basicAttrsOnly, boolean loadFromMaster)
       throws ServiceException {
     try {
       String[] returnAttrs = basicAttrsOnly ? BASIC_GROUP_ATTRS : null;
       ZSearchResultEntry sr =
           helper.searchForEntry(
-              mDIT.mailBranchBaseDN(), filter, initZlc, loadFromMaster, returnAttrs);
+              mDIT.mailBranchBaseDN(), filter, null, loadFromMaster, returnAttrs);
       if (sr != null) {
         ZAttributes attrs = sr.getAttributes();
         List<String> objectclass =
@@ -9703,7 +9176,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
         if (objectclass.contains(AttributeClass.OC_zimbraDistributionList)) {
           grp = makeDistributionList(sr.getDN(), attrs, basicAttrsOnly);
         } else if (objectclass.contains(AttributeClass.OC_zimbraGroup)) {
-          grp = makeDynamicGroup(initZlc, sr.getDN(), attrs);
+          grp = makeDynamicGroup(null, sr.getDN(), attrs);
         }
         return grp;
       }
@@ -9756,8 +9229,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   private DynamicGroup createDynamicGroup(
       String groupAddress, Map<String, Object> groupAttrs, Account creator)
       throws ServiceException {
-    SpecialAttrs specialAttrs = mDIT.handleSpecialAttrs(groupAttrs);
-    String baseDn = specialAttrs.getLdapBaseDn();
 
     groupAddress = groupAddress.toLowerCase().trim();
     EmailAddress addr = new EmailAddress(groupAddress);
@@ -9934,7 +9405,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       /*
        * all is well, get the group by id
        */
-      DynamicGroup group = getDynamicGroupBasic(DistributionListBy.id, zimbraId, zlc);
+      DynamicGroup group = getDynamicGroupBasicById(zimbraId, zlc);
 
       if (group != null) {
         LdapAttributeCallbackHelper.get(StoreAttributeManager.getInstance()).postModify(groupAttrs, group, callbackContext);
@@ -10229,9 +9700,9 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     }
   }
 
-  private DynamicGroup getDynamicGroupBasic(
-      Key.DistributionListBy keyType, String key, ZLdapContext zlc) throws ServiceException {
-    return getDynamicGroup(keyType, key, zlc, Boolean.TRUE);
+  private DynamicGroup getDynamicGroupBasicById(
+      String key, ZLdapContext zlc) throws ServiceException {
+    return getDynamicGroup(DistributionListBy.id, key, zlc, Boolean.TRUE);
   }
 
   private DynamicGroup getDynamicGroup(
@@ -10491,7 +9962,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
 
     Set<String> memberOf = getAllContainingDynamicGroupIDs(acct);
     for (String groupId : memberOf) {
-      DynamicGroup dynGroup = getDynamicGroupBasic(Key.DistributionListBy.id, groupId, null);
+      DynamicGroup dynGroup = getDynamicGroupBasicById(groupId, null);
       if (dynGroup != null && !dynGroup.isMembershipDefinedByCustomURL()) {
         groups.add(dynGroup);
       }
@@ -10583,7 +10054,7 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
       Set<String> memberOf = searchContainingDynamicGroupIdsForExternalAddress(addr, zlc);
 
       for (String groupId : memberOf) {
-        DynamicGroup group = getDynamicGroupBasic(Key.DistributionListBy.id, groupId, zlc);
+        DynamicGroup group = getDynamicGroupBasicById(groupId, zlc);
         if (group != null) { // sanity check, should not be null
           removeDynamicGroupExternalMembers((LdapDynamicGroup) group, new String[] {addr});
         }
@@ -10707,11 +10178,6 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
   }
 
   @Override
-  public boolean isCacheEnabled() {
-    return useCache;
-  }
-
-  @Override
   public void refreshUserCredentials(Account account) throws ServiceException {
     ZLdapContext zlc = null;
 
@@ -10739,139 +10205,4 @@ public class LdapProvisioning extends LdapProv implements CacheAwareProvisioning
     }
   }
 
-  @Override
-  public String createAddressList(
-      Domain domain, String name, String desc, Map<String, Object> attrs) throws ServiceException {
-    String domainDn = ((LdapEntry) domain).getDN();
-    Set<String> oc = new HashSet<>();
-    oc.add(AttributeClass.OC_zimbraAddressList);
-    ZMutableEntry entry = ldapClient.createMutableEntry();
-    if (attrs != null && attrs.size() > 0) {
-      entry.mapToAttrs(attrs);
-    }
-    entry.addAttr(A_objectClass, oc);
-    String zimbraIdStr = LdapUtil.generateUUID();
-    entry.setAttr(A_zimbraId, zimbraIdStr);
-    entry.setAttr(Provisioning.A_uid, name);
-    if (!StringUtil.isNullOrEmpty(desc)) {
-      entry.setAttr(Provisioning.A_description, desc);
-    }
-    entry.setAttr(Provisioning.A_zimbraIsAddressListActive, "TRUE");
-    String dn =
-        LdapConstants.ATTR_uid
-            + "="
-            + name
-            + ","
-            + LdapConstants.ATTR_ou
-            + "="
-            + LdapConstants.PEOPLE
-            + ","
-            + domainDn;
-    ZimbraLog.addresslist.debug("Entry DN: %s", dn);
-    entry.setDN(dn);
-
-    ZLdapContext zlc = null;
-    try {
-      zlc = ldapClient.getContext(LdapServerType.MASTER, LdapUsage.CREATE_ADDRESS_LIST);
-      zlc.createEntry(entry);
-    } catch (ServiceException se) {
-      ZimbraLog.addresslist.debug(
-          "Exception occured while creating addresslist in ldap: %s", se.getMessage());
-      throw se;
-    } finally {
-      ldapClient.closeContext(zlc);
-    }
-
-    return zimbraIdStr;
-  }
-
-  /**
-   * @param zimbraId id of the address list
-   * @return AddressList object
-   * @throws ServiceException if an error occurs while querying LDAP.
-   */
-  @Override
-  public AddressList getAddressList(String zimbraId) throws ServiceException {
-    AddressList list = null;
-    try {
-      ZimbraLog.ldap.info("Called addresslist");
-      String[] returnAttrs = {
-        "objectClass",
-        Provisioning.A_uid,
-        Provisioning.A_zimbraId,
-        Provisioning.A_zimbraAddressListGalFilter,
-        Provisioning.A_description,
-        Provisioning.A_zimbraIsAddressListActive,
-        Provisioning.A_zimbraAddressListLdapFilter
-      };
-
-      ZSearchControls searchControls =
-          ZSearchControls.createSearchControls(
-              ZSearchScope.SEARCH_SCOPE_SUBTREE, ZSearchControls.SIZE_UNLIMITED, returnAttrs);
-      ZSearchResultEnumeration ne =
-          helper.searchDir(
-              mDIT.mailBranchBaseDN(),
-              filterFactory.addressListById(zimbraId),
-              searchControls,
-              null,
-              LdapServerType.MASTER);
-      if (ne.hasMore()) {
-        ZSearchResultEntry sr = ne.next();
-        String dn = sr.getDN();
-        ZimbraLog.ldap.debug("Got address list: %s with attributes : %s", dn, sr.getAttributes());
-        Map<String, Object> attrs = sr.getAttributes().getAttrs();
-        String name = (String) attrs.get(Provisioning.A_displayName);
-        list = new AddressList(dn, name, zimbraId, attrs, null, this);
-      }
-      ne.close();
-
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE(
-          String.format("Unable to fetch address list '%s'", zimbraId), e);
-    }
-    return list;
-  }
-
-  @Override
-  public AddressListInfo getAddressListByName(String name, Domain domain) throws ServiceException {
-    LdapEntry ldapEntry =
-        (LdapEntry) (domain instanceof LdapEntry ? domain : getDomainById(domain.getId()));
-    if (ldapEntry == null) {
-      throw AccountServiceException.NO_SUCH_DOMAIN(domain.getName());
-    }
-    List<AddressListInfo> result =
-        getAddressListByQuery(ldapEntry.getDN(), filterFactory.addressListByName(name), false);
-    if (result.size() < 1) {
-      throw AccountServiceException.NO_SUCH_ADDRESS_LIST(name);
-    }
-    // first should be what we want, ignore extras
-    return result.get(0);
-  }
-
-  @Override
-  public void modifyAddressList(AddressList addressList, String name, Map<String, String> attrs)
-      throws ServiceException {
-    ZLdapContext zlc = null;
-    try {
-      zlc = ldapClient.getContext(LdapServerType.MASTER, LdapUsage.MODIFY_ADDRESS_LIST);
-      // replace all given attrs
-      modifyAttrs(addressList, attrs);
-      ZimbraLog.addresslist.debug("Modified address list attributes %s", attrs);
-      // rename the dn if name changed
-      String oldName = addressList.getAttr(Provisioning.A_uid);
-      if (!StringUtil.isNullOrEmpty(name) && !StringUtil.equal(name, oldName)) {
-        String oldDn = addressList.getDN();
-        String newDn =
-            oldDn.replaceFirst(
-                LdapConstants.ATTR_uid + "=" + oldName,
-                LdapConstants.ATTR_uid + "=" + LdapUtil.escapeRDNValue(name));
-        zlc.renameEntry(oldDn, newDn);
-        ZimbraLog.addresslist.debug("New entry DN: %s", newDn);
-      }
-    } catch (ServiceException e) {
-      throw ServiceException.FAILURE("error modifying address list: " + addressList.getId(), e);
-    } finally {
-      ldapClient.closeContext(zlc);
-    }
-  }
 }

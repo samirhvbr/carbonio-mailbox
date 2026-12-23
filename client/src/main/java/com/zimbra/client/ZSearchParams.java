@@ -12,15 +12,14 @@ import com.zimbra.common.mailbox.ZimbraFetchMode;
 import com.zimbra.common.mailbox.ZimbraSearchParams;
 import com.zimbra.common.mailbox.ZimbraSortBy;
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.zclient.ZClientException;
 import com.zimbra.soap.type.SearchSortBy;
 import java.util.EnumSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
-import org.json.JSONException;
 
-public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
+public class ZSearchParams implements ZimbraSearchParams {
 
   public static final String TYPE_CONVERSATION = "conversation";
 
@@ -29,10 +28,6 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
   public static final String TYPE_MESSAGE = "message";
 
   public static final String TYPE_CONTACT = "contact";
-
-  public static final String TYPE_VOICE_MAIL = "voicemail";
-
-  public static final String TYPE_CALL = "calllog";
 
   public static final String TYPE_APPOINTMENT = "appointment";
 
@@ -139,10 +134,10 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
         || this.mCalExpandInstEnd != that.mCalExpandInstEnd
         || this.mInDumpster != that.mInDumpster) return false;
 
-    if (!StringUtil.equal(this.mTypes, that.mTypes)
-        || !StringUtil.equal(this.mQuery, that.mQuery)
-        || !StringUtil.equal(this.mConvId, that.mConvId)
-        || !StringUtil.equal(this.mField, that.mField)) return false;
+      if (!Objects.equals(this.mTypes, that.mTypes)
+        || !Objects.equals(this.mQuery, that.mQuery)
+        || !Objects.equals(this.mConvId, that.mConvId)
+        || !Objects.equals(this.mField, that.mField)) return false;
 
     if ((this.mTimeZone == null && that.mTimeZone != null)
         || (this.mTimeZone != null && !this.mTimeZone.equals(that.mTimeZone))) return false;
@@ -176,17 +171,6 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
     mQuery = query;
   }
 
-  /**
-   * init search params (query, types, sortBy) from a search folder.
-   *
-   * @param folder init from a search folder.
-   */
-  public ZSearchParams(ZSearchFolder folder) {
-    mQuery = folder.getQuery();
-    mTypes = folder.getTypes();
-    mSortBy = folder.getSortBy();
-  }
-
   @Override
   public void setTimeZone(TimeZone tz) {
     this.mTimeZone = tz;
@@ -209,10 +193,6 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
     return mFetch;
   }
 
-  public void setFetch(ZMailbox.Fetch fetch) {
-    mFetch = fetch;
-  }
-
   @Override
   public int getLimit() {
     return mLimit;
@@ -225,14 +205,6 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
 
   public boolean isMarkAsRead() {
     return mMarkAsRead;
-  }
-
-  public void setMarkAsRead(boolean markAsRead) {
-    mMarkAsRead = markAsRead;
-  }
-
-  public void setConvId(String convId) {
-    mConvId = convId;
   }
 
   public String getConvId() {
@@ -251,10 +223,6 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
     return mPreferHtml;
   }
 
-  public void setPeferHtml(boolean preferHtml) {
-    mPreferHtml = preferHtml;
-  }
-
   public String getQuery() {
     return mQuery;
   }
@@ -265,10 +233,6 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
 
   public boolean isRecipientMode() {
     return mRecipientMode;
-  }
-
-  public void setRecipientMode(boolean recipientMode) {
-    mRecipientMode = recipientMode;
   }
 
   public SearchSortBy getSortBy() {
@@ -316,51 +280,11 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
   }
 
   @Override
-  public ZJSONObject toZJSONObject() throws JSONException {
-    ZJSONObject zjo = new ZJSONObject();
-    if (mFetch != null) zjo.put("fetch", mFetch.name());
-    zjo.put("limit", mLimit);
-    zjo.put("markAsRead", mMarkAsRead);
-    zjo.put("offset", mOffset);
-    zjo.put("preferHtml", mPreferHtml);
-    zjo.put("query", mQuery);
-    zjo.put("recipientMode", mRecipientMode);
-    if (mSortBy != null) zjo.put("sortBy", mSortBy.name());
-    zjo.put("types", mTypes);
-    zjo.put("field", mField);
-    zjo.put("convId", mConvId);
-    zjo.put("calExpandInstEnd", mCalExpandInstEnd);
-    zjo.put("calExpandInstStart", mCalExpandInstStart);
-    if (mTimeZone != null) zjo.put("timeZone", mTimeZone.getID());
-    if (mCursor != null) zjo.put("cursor", mCursor);
-    if (mInDumpster) zjo.put("inDumpster", true);
-    if (includeTagDeleted) zjo.put("includeTagDeleted", true);
-    return zjo;
-  }
-
-  @Override
   public String toString() {
     return String.format("[ZSearchParams %s]", mQuery == null ? "" : mQuery);
   }
 
-  public String dump() {
-    return ZJSONObject.toString(this);
-  }
-
-  /**
-   * by default, text without an operator searches the CONTENT field. By setting the {field} value,
-   * you can control the default operator. Specify any of the text operators that are available in
-   * query.txt, e.g. 'content:' [the default] or 'subject:', etc. The date operators (date, after,
-   * before) and the "item:" operator should not be specified as default fields because of quirks in
-   * the search grammar.
-   *
-   * @param field
-   */
-  public void setField(String field) {
-    mField = field;
-  }
-
-  public static class Cursor implements ToZJSONObject {
+  public static class Cursor {
 
     private final String mPreviousId;
 
@@ -396,26 +320,14 @@ public class ZSearchParams implements ToZJSONObject, ZimbraSearchParams {
       if (obj == this) return true;
       if (!(obj instanceof Cursor)) return false;
       Cursor that = (Cursor) obj;
-      if (!StringUtil.equal(this.mPreviousId, that.mPreviousId)) return false;
-      if (!StringUtil.equal(this.mPreviousSortValue, that.mPreviousSortValue)) return false;
+        if (!Objects.equals(this.mPreviousId, that.mPreviousId)) return false;
+        if (!Objects.equals(this.mPreviousSortValue, that.mPreviousSortValue)) return false;
       return true;
-    }
-
-    @Override
-    public ZJSONObject toZJSONObject() throws JSONException {
-      ZJSONObject zjo = new ZJSONObject();
-      zjo.put("previousId", mPreviousId);
-      zjo.put("previousSortValue", mPreviousSortValue);
-      return zjo;
     }
 
     @Override
     public String toString() {
       return String.format("[Cursor id=%s sort=%s]", mPreviousId, mPreviousSortValue);
-    }
-
-    public String dump() {
-      return ZJSONObject.toString(this);
     }
   }
 

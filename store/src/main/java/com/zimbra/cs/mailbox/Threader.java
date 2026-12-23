@@ -5,6 +5,8 @@
 
 package com.zimbra.cs.mailbox;
 
+import com.zextras.mailbox.mail.ConversationRepository;
+import com.zimbra.cs.db.DbConversation;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -19,7 +21,6 @@ import com.google.common.base.MoreObjects;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
 import com.zimbra.common.account.ZAttrProvisioning.MailThreadingAlgorithm;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.mime.HeaderUtils;
 import com.zimbra.common.mime.MimeHeader;
 import com.zimbra.common.service.ServiceException;
@@ -31,7 +32,6 @@ import com.zimbra.cs.account.DataSource;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.db.DbDataSource;
 import com.zimbra.cs.db.DbDataSource.PurgedConversation;
-import com.zimbra.cs.db.DbMailItem;
 import com.zimbra.cs.mime.Mime;
 import com.zimbra.cs.mime.ParsedMessage;
 
@@ -60,6 +60,8 @@ import com.zimbra.cs.mime.ParsedMessage;
  *  same logic as {@link MailThreadingAlgorithm#references} applies with the
  *  caveat that modifications to the subject will break a thread in two. */
 public final class Threader {
+
+  private static final ConversationRepository CONVERSATION_REPOSITORY = new DbConversation();
     // references-based threading:
     //   - check OPEN_CONVERSATION for Message-Id, In-Reply-To, References
     //     - 0 matches: fall back to normal threading
@@ -78,7 +80,7 @@ public final class Threader {
     public Threader(Mailbox mbox, ParsedMessage pm) throws ServiceException {
         this.mbox = mbox;
         this.pm = pm;
-        this.mode = getThreadingAlgorithm(mbox.getAccount());
+        this.mode = getThreadingAlgorithm(Provisioning.getInstance().getAccountByMailbox(mbox));
         this.subjHash = isEnabled() ? getSubjectHash() : null;
         this.refHashes = isEnabled() && !mode.isSubject() ? getReferenceHashes(true) : null;
     }
@@ -90,12 +92,8 @@ public final class Threader {
      *  attribute {@link Provisioning#A_zimbraMailThreadingAlgorithm}.
      *  If this attribute is unset, we default to {@link
      *  MailThreadingAlgorithm#references}.
-     * @see DebugConfig#disableConversation */
+     *  */
     private static MailThreadingAlgorithm getThreadingAlgorithm(Account acct) {
-        if (DebugConfig.disableConversation) {
-            return MailThreadingAlgorithm.none;
-        }
-
         MailThreadingAlgorithm tmode = acct.getMailThreadingAlgorithm();
         return tmode == null ? MailThreadingAlgorithm.references : tmode;
     }
@@ -122,7 +120,7 @@ public final class Threader {
      *                        Message-ID} header and (optionally) {@code
      *                        Thread-Index}.
      * @see Mailbox#getHash(String)
-     * @see #getThreadIndexHashes(boolean)
+     * @see #getThreadIndexHashes()
      * @return a mutable {@code List} containing the base64-encoded hashes.
      * @throws ServiceException */
     private List<String> getReferenceHashes(boolean includeParents) throws ServiceException {
@@ -134,14 +132,14 @@ public final class Threader {
 
         // in "strict" mode, we ignore the Thread-Index header
         if (!mode.isStrict()) {
-            hashes.addAll(getThreadIndexHashes(true));
+            hashes.addAll(getThreadIndexHashes());
         }
 
         return hashes;
     }
 
     private String prependDataSource(String toHash) throws ServiceException {
-        if (mbox.getAccount().isDisableCrossAccountConversationThreading()) {
+        if (Provisioning.getInstance().getAccountByMailbox(mbox).isDisableCrossAccountConversationThreading()) {
             String dsId = pm.getDataSourceId();
             if (Strings.isNullOrEmpty(dsId)) {
                 return toHash;
@@ -160,12 +158,9 @@ public final class Threader {
      *  We prepend two control characters to these values before generating
      *  the hashes to avoid OPEN_CONVERSATION conflicts with hashed normalized
      *  subjects.
-     * @param includeParents  If {@code true}, includes the hashes for parent
-     *                        messages in the returned {@code List}.  If {@code
-     *                        false}, returns only this message's hash.
      * @throws ServiceException
      * @see ThreadIndex */
-    private List<String> getThreadIndexHashes(boolean includeParents) throws ServiceException {
+    private List<String> getThreadIndexHashes() throws ServiceException {
         byte[] tindex = null;
         try {
             String header = pm.getMimeMessage().getHeader("Thread-Index", null);
@@ -181,7 +176,7 @@ public final class Threader {
         List<String> hashes = new ArrayList<>(3);
         // technically shouldn't be shorter than 22 bytes, but always take 1 pass just in case
         int length = tindex.length;
-        boolean addDataSource = mbox.getAccount().isDisableCrossAccountConversationThreading();
+        boolean addDataSource = Provisioning.getInstance().getAccountByMailbox(mbox).isDisableCrossAccountConversationThreading();
         do {
             try {
                 MessageDigest md = MessageDigest.getInstance("SHA1");
@@ -196,7 +191,7 @@ public final class Threader {
                 return Collections.emptyList();
             }
             length -= 5;
-        } while (length >= 22 && includeParents);
+        } while (length >= 22);
         return hashes;
     }
 
@@ -334,7 +329,7 @@ public final class Threader {
             return Collections.emptyList();
         }
         ZimbraLog.mailbox.debug("  lookup by references (%s): %s", mode, refHashes);
-        List<MailItem.UnderlyingData> dlist = DbMailItem.getByHashes(mbox, refHashes);
+        List<MailItem.UnderlyingData> dlist = CONVERSATION_REPOSITORY.getByHashes(mbox, refHashes);
         if (dlist == null || dlist.isEmpty()) {
             ZimbraLog.mailbox.debug("  no reference matches found");
             return Collections.emptyList();
@@ -343,9 +338,9 @@ public final class Threader {
         List<Conversation> matches = new ArrayList<>(dlist.size());
         for (MailItem.UnderlyingData data : dlist) {
             if (data.type == MailItem.Type.CONVERSATION.toByte()) {
-                matches.add(mbox.getConversation(data));
+                matches.add(new MailboxMail(mbox).getConversation(data));
             } else {
-                matches.add((Conversation) mbox.getMessage(data).getParent());
+                matches.add((Conversation) new MailboxMail(mbox).getMessage(data).getParent());
             }
         }
         ZimbraLog.mailbox.debug("  found %d reference match(es)", matches.size());
@@ -420,7 +415,7 @@ public final class Threader {
         }
 
         ZimbraLog.mailbox.debug("  lookup by subject (%s): %s", mode, pm.getNormalizedSubject());
-        Conversation conv = mbox.getConversationByHash(subjHash);
+        Conversation conv = new MailboxMail(mbox).getConversationByHash(subjHash);
         if (conv == null) {
             ZimbraLog.mailbox.debug("  no subject matches found");
             return Collections.emptyList();
@@ -460,7 +455,7 @@ public final class Threader {
 
         if (subjHash != null) {
             // use the Mailbox version in order to update Mailbox.mConvHashes
-            mbox.openConversation(conv, subjHash);
+            new MailboxMail(mbox).openConversation(conv, subjHash);
         }
 
         if (refHashes != null) {
@@ -475,7 +470,7 @@ public final class Threader {
      *  refer to the given {@code Conversation}. */
     void changeThreadingTargets(Message msg, Conversation conv) throws ServiceException {
         if (conv != null && msg != null && isEnabled() && !mode.isSubject()) {
-            DbMailItem.changeOpenTargets(msg, conv.getId());
+            CONVERSATION_REPOSITORY.changeOpenTargets(msg.getMailbox(), msg.getId(), conv.getId());
             ZimbraLog.mailbox.debug("  transferred hashes from message %d to conv %d", msg.getId(), conv.getId());
         }
     }

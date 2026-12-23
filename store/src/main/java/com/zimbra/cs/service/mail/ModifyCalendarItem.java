@@ -10,10 +10,12 @@ import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.IcalXmlStrMap;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -99,7 +101,7 @@ public class ModifyCalendarItem extends CalendarRequest {
         int compNum = (int) request.getAttributeLong(MailConstants.A_CAL_COMP, 0);
         requestedMailbox.lock.lock();
         try {
-            CalendarItem calItem = requestedMailbox.getCalendarItemById(octxt, iid.getId());
+            Appointment calItem = new MailboxCalendar(requestedMailbox).getCalendarItemById(octxt, iid.getId());
             if (calItem == null) {
                 throw MailServiceException.NO_SUCH_CALITEM(iid.toString(), "Could not find calendar item");
             }
@@ -110,7 +112,7 @@ public class ModifyCalendarItem extends CalendarRequest {
             }
             if (!isInterMboxMove && iidFolder != null) {
                 if (iidFolder.getId() != calItem.getFolderId()) {
-                    Folder destFolder = requestedMailbox.getFolderById(octxt, iidFolder.getId());
+                    Folder destFolder = new MailboxFolders(requestedMailbox).getFolderById(octxt, iidFolder.getId());
                     if (destFolder.inTrash()) {
                         throw ServiceException.INVALID_REQUEST("cannot combine with a move to trash", null);
                     }
@@ -144,7 +146,7 @@ public class ModifyCalendarItem extends CalendarRequest {
 
         // Inter-mailbox move if necessary.
         if (isInterMboxMove) {
-            CalendarItem calItem = requestedMailbox.getCalendarItemById(octxt, iid.getId());
+            Appointment calItem = new MailboxCalendar(requestedMailbox).getCalendarItemById(octxt, iid.getId());
             List<Integer> ids = new ArrayList<>(1);
             ids.add(calItem.getId());
             ItemActionHelper.MOVE(octxt, requestedMailbox, zsc.getResponseProtocol(), ids, calItem.getType(), null, iidFolder);
@@ -156,7 +158,7 @@ public class ModifyCalendarItem extends CalendarRequest {
     private Element modifyCalendarItem(
             ZimbraSoapContext zsc, OperationContext octxt, Element request,
             Account acct, Mailbox mbox, int folderId,
-            CalendarItem calItem, Invite inv, Invite seriesInv, Element response,
+            Appointment calItem, Invite inv, Invite seriesInv, Element response,
             MailSendQueue sendQueue)
     throws ServiceException {
         // <M>
@@ -275,7 +277,7 @@ public class ModifyCalendarItem extends CalendarRequest {
                 }
 
                 // Save the change to the series as specified by the client.
-                sendCalendarMessage(zsc, octxt, folderId, acct, mbox, dat, response, true, forceSend, sendQueue);
+                sendCalendarMessage(zsc, octxt, folderId, acct, mbox, dat, response, forceSend, sendQueue);
 
                 // Echo the updated inv in the response.
                 if (echo && dat.mAddInvData != null) {
@@ -297,7 +299,7 @@ public class ModifyCalendarItem extends CalendarRequest {
                 // Modifying a one-off appointment or an exception instance.  There are no
                 // complications like in the series update case.  Just update the invite with the
                 // data supplied by the client, and let the built-in notification take place.
-                sendCalendarMessage(zsc, octxt, folderId, acct, mbox, dat, response, true, forceSend, sendQueue);
+                sendCalendarMessage(zsc, octxt, folderId, acct, mbox, dat, response, forceSend, sendQueue);
 
                 // Echo the updated inv in the response.
                 if (echo && dat.mAddInvData != null) {
@@ -306,7 +308,7 @@ public class ModifyCalendarItem extends CalendarRequest {
             }
         } else {  // not organizer
             // Apply the change.
-            sendCalendarMessage(zsc, octxt, folderId, acct, mbox, dat, response, true, forceSend, sendQueue);
+            sendCalendarMessage(zsc, octxt, folderId, acct, mbox, dat, response, forceSend, sendQueue);
 
             // Echo the updated inv in the response.
             if (echo && dat.mAddInvData != null) {

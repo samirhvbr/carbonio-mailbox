@@ -7,11 +7,9 @@ package com.zimbra.cs.db;
 
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Strings;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.ListUtil;
-import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.db.DbPool.DbConnection;
 import com.zimbra.cs.imap.ImapMessage;
@@ -23,17 +21,14 @@ import com.zimbra.cs.mailbox.Flag.FlagInfo;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.Tag;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+
 
 /**
  * Search related DAO.
@@ -88,27 +83,7 @@ public final class DbSearch {
     this.dumpster = dumpster;
   }
 
-  /**
-   * Returns true if this field is case-sensitive for search/sort, i.e. whether or not we need to do
-   * an UPPER() on it in places.
-   */
-  private boolean isCaseSensitiveField(String fieldName) {
-    // we need to handle things like "mi.sender" for the sender column, etc
-    // so look for the last . in the fieldname, return the string after that.
-    String colNameAfterPeriod;
-    int periodOffset = fieldName.lastIndexOf('.');
-    if (periodOffset <= 0 && periodOffset < (fieldName.length() + 1)) {
-      colNameAfterPeriod = fieldName;
-    } else {
-      colNameAfterPeriod = fieldName.substring(periodOffset + 1);
-    }
-    return (colNameAfterPeriod.equals("sender")
-        || colNameAfterPeriod.equals("subject")
-        || colNameAfterPeriod.equals("name"));
-  }
-
   private static String toSortField(SortBy sort) {
-    Db db = Db.getInstance();
     switch (sort.getKey()) {
       case NONE:
         return null;
@@ -126,21 +101,12 @@ public final class DbSearch {
       case SIZE:
         return "mi.size";
       case ATTACHMENT: // 0 or 1
-        return db.concat(
-            db.sign(db.bitAND("mi.flags", String.valueOf(Flag.BITMASK_ATTACHED))),
-            db.lpad("mi.id", 10, "0"));
+        return "CONCAT(SIGN(mi.flags & " + Flag.BITMASK_ATTACHED + "), LPAD(mi.id, 10, '0'))";
       case FLAG: // 0 or 1
-        return db.concat(
-            db.sign(db.bitAND("mi.flags", String.valueOf(Flag.BITMASK_FLAGGED))),
-            db.lpad("mi.id", 10, "0"));
+        return "CONCAT(SIGN(mi.flags & " + Flag.BITMASK_FLAGGED + "), LPAD(mi.id, 10, '0'))";
       case PRIORITY: // 0 or 1 or 2
-        return db.concat(
-            "(1 + "
-                + db.sign(db.bitAND("mi.flags", String.valueOf(Flag.BITMASK_HIGH_PRIORITY)))
-                + " - "
-                + db.sign(db.bitAND("mi.flags", String.valueOf(Flag.BITMASK_LOW_PRIORITY)))
-                + ")",
-            db.lpad("mi.id", 10, "0"));
+        return "CONCAT((1 + SIGN(mi.flags & " + Flag.BITMASK_HIGH_PRIORITY
+            + ") - SIGN(mi.flags & " + Flag.BITMASK_LOW_PRIORITY + ")), LPAD(mi.id, 10, '0'))";
       case UNREAD: // 0 or 1 or 2
         return "mi.unread";
       case CHANGE_DATE:
@@ -152,12 +118,7 @@ public final class DbSearch {
   }
 
   private static String toStringSortField(String col) {
-    Db db = Db.getInstance();
-    if (Db.supports(Db.Capability.CASE_SENSITIVE_COMPARISON)) {
-      return db.concat("UPPER(" + col + ")", db.lpad("mi.id", 10, "0"));
-    } else {
-      return db.concat(col, db.lpad("CAST(mi.id AS CHAR)", 10, "0"));
-    }
+    return "CONCAT(" + col + ", LPAD(mi.id, 10, '0'))";
   }
 
   /** Generate a column-reference for the sort-by column. */
@@ -210,10 +171,8 @@ public final class DbSearch {
     sql.append("SELECT COUNT(*) FROM ")
         .append(DbMailItem.getMailItemTableName(mailbox, "mi", dumpster));
     sql.append(" WHERE ");
-    if (!DebugConfig.disableMailboxGroups) {
-      sql.append("mi.mailbox_id = ? AND ");
-      params.add(mailbox.getId());
-    }
+    sql.append("mi.mailbox_id = ? AND ");
+    params.add(mailbox.getId());
     encodeConstraint(node, null, false, false);
     if (ignoreNoRecipients) {
       sql.append(" AND mi.recipients IS NOT NULL");
@@ -242,8 +201,7 @@ public final class DbSearch {
     if (LC.search_disable_database_hints.booleanValue()) {
       return NO_HINT;
     }
-    if (!Db.supports(Db.Capability.FORCE_INDEX_EVEN_IF_NO_SORT)
-        && sort.getKey() == SortBy.Key.NONE) {
+    if (sort.getKey() == SortBy.Key.NONE) {
       return NO_HINT;
     }
     String index = null;
@@ -267,17 +225,15 @@ public final class DbSearch {
         }
       }
     }
-    return Db.forceIndex(index);
+    if (index == null || index.trim().equals("")) {
+      return "";
+    }
+    return " FORCE INDEX (" + index + ')';
   }
 
-  private void encodeSelect(
-      SortBy sort,
-      FetchMode fetch,
-      boolean joinAppt,
-      boolean joinTaggedItem,
-      DbSearchConstraints node,
-      boolean validLIMIT) {
-    encodeSelect(sort, fetch, joinAppt, joinTaggedItem, node, validLIMIT, false);
+  private void encodeAppointmentSelect(
+      SortBy sort, FetchMode fetch, DbSearchConstraints node, boolean validLIMIT) {
+    encodeSelect(sort, fetch, true, false, node, validLIMIT, false);
   }
 
   private void encodeSelect(
@@ -321,10 +277,8 @@ public final class DbSearch {
       sql.append(", ").append(DbTag.getTaggedItemTableName(mailbox, "ti"));
     }
     sql.append(" WHERE ");
-    if (!DebugConfig.disableMailboxGroups) {
-      sql.append("mi.mailbox_id = ? AND ");
-      params.add(mailbox.getId());
-    }
+    sql.append("mi.mailbox_id = ? AND ");
+    params.add(mailbox.getId());
     // Bug: 74521
     // for rcptAsc order make sure that the RECIPIENTS col is NOT null.
     // Bug: 82703
@@ -335,9 +289,7 @@ public final class DbSearch {
       sql.append("(mi.recipients is NOT NULL) AND ");
     }
     if (joinAppt) {
-      if (!DebugConfig.disableMailboxGroups) {
-        sql.append("mi.mailbox_id = ap.mailbox_id AND ");
-      }
+      sql.append("mi.mailbox_id = ap.mailbox_id AND ");
       sql.append("mi.id = ap.item_id AND ");
     }
   }
@@ -390,7 +342,7 @@ public final class DbSearch {
 
     // if there are no possible matches, short-circuit here...
     if (constraint.noResults) {
-      sql.append(Db.supports(Db.Capability.BOOLEAN_DATATYPE) ? "FALSE" : "0=1");
+      sql.append("FALSE");
       return;
     }
     sql.append('(');
@@ -569,28 +521,6 @@ public final class DbSearch {
     return node.toLeaf().hasAppointmentTableConstraints();
   }
 
-  private static List<Result> intersectSortedLists(List<Result> toRet, List<List<Result>> lists) {
-    if (lists.size() < 0) {
-      return toRet;
-    }
-    // optimize so shortest list is first
-    lists.sort((l1, l2) -> l1.size() - l2.size());
-
-    for (Result result : lists.get(0)) {
-      boolean intersect = true;
-      for (int i = 1; i < lists.size(); i++) {
-        if (!lists.get(i).contains(result)) {
-          intersect = false;
-          break;
-        }
-      }
-      if (intersect) {
-        toRet.add(result);
-      }
-    }
-    return toRet;
-  }
-
   public List<Result> search(
       DbConnection conn,
       DbSearchConstraints node,
@@ -611,81 +541,12 @@ public final class DbSearch {
       FetchMode fetch,
       boolean searchDraftsSeparately)
       throws ServiceException {
-    if (!Db.supports(Db.Capability.AVOID_OR_IN_WHERE_CLAUSE)
-        || !(node instanceof DbSearchConstraints.Union)) {
-      try {
-        node = node.optimize();
-        return searchInternal(conn, node, sort, offset, limit, fetch, searchDraftsSeparately);
-      } catch (SQLException e) {
-        if (Db.errorMatches(e, Db.Error.TOO_MANY_SQL_PARAMS)) {
-          ZimbraLog.sqltrace.debug(
-              "Too many SQL params: %s", node, e); // fall back to splitting OR clauses
-        } else {
-          throw ServiceException.FAILURE("Failed to search", e);
-        }
-      }
+    try {
+      node = node.optimize();
+      return searchInternal(conn, node, sort, offset, limit, fetch, searchDraftsSeparately);
+    } catch (SQLException e) {
+      throw ServiceException.FAILURE("Failed to search", e);
     }
-    List<Result> result = new ArrayList<>();
-    if (!(node instanceof DbSearchConstraints.Leaf)) {
-      // case 1 (non-leaf node), if (where a or b) not supported or if we encountered too many sql
-      // params try splitting
-      // run each toplevel ORed part as a separate SQL query, then merge the results in memory
-      if (node instanceof DbSearchConstraints.Union) {
-        for (DbSearchConstraints child : node.getChildren()) {
-          result.addAll(
-              new DbSearch(mailbox, dumpster).search(conn, child, sort, offset, limit, fetch));
-        }
-        result.sort(new ResultComparator(sort));
-      } else if (node instanceof DbSearchConstraints.Intersection) {
-        List<List<Result>> resultLists = new ArrayList<>();
-
-        for (DbSearchConstraints child : node.getChildren()) {
-          resultLists.add(
-              new DbSearch(mailbox, dumpster).search(conn, child, sort, offset, limit, fetch));
-        }
-        result = intersectSortedLists(result, resultLists);
-      } else {
-        throw ServiceException.FAILURE(
-            "Reached merge/intersect block with something other than OR/AND clause", null);
-      }
-    } else {
-      // case 2 (leaf node), we could encounter a sql clause with too many folders involved, try
-      // splitting these folders
-      // only deals with folders for now to avoid considering complicated situations (other
-      // constraints combined)
-      DbSearchConstraints.Leaf leafNode = node.toLeaf();
-      final int dbLimit = Db.getInstance().getParamLimit();
-      // avoid edge cases
-      int otherConstraintsCount = params.size() - leafNode.folders.size();
-      final int softLimit = dbLimit - otherConstraintsCount - 10;
-      if (leafNode.folders.size() > softLimit) {
-        List<Folder> folderList = new ArrayList<>(leafNode.folders);
-        int end = leafNode.folders.size();
-        int start = end - softLimit;
-        leafNode.folders.clear();
-        while (start > 0) {
-          DbSearchConstraints.Leaf subsetNode = leafNode.clone();
-          List<Folder> subList = folderList.subList(start, end);
-          subsetNode.folders.addAll(subList);
-          result.addAll(
-              new DbSearch(mailbox, dumpster).search(conn, subsetNode, sort, offset, limit, fetch));
-          end -= softLimit;
-          start -= softLimit;
-        }
-        // 0 to end
-        DbSearchConstraints.Leaf subsetNode = leafNode.clone();
-        List<Folder> subList = folderList.subList(0, end);
-        subsetNode.folders.addAll(subList);
-        result.addAll(
-            new DbSearch(mailbox, dumpster).search(conn, subsetNode, sort, offset, limit, fetch));
-        result.sort(new ResultComparator(sort));
-      } else {
-        throw ServiceException.FAILURE(
-            "splitting failed, too many constraints but not caused entirely by folders", null);
-      }
-    }
-
-    return result;
   }
 
   private int countUnread(Folder folder) throws ServiceException {
@@ -764,7 +625,7 @@ public final class DbSearch {
             // let's make an estimate of # of unread items for this mailbox.
             // It doesn't matter which folder(s) the user is trying to search because
             // the performance solely depends on the # of unread items
-            count = countUnread(mailbox.getFolderById(null, Mailbox.ID_FOLDER_USER_ROOT));
+            count = countUnread(new MailboxFolders(mailbox).getFolderById(null, Mailbox.ID_FOLDER_USER_ROOT));
           } else if (tag.getId() > 0) {
             count = tag.getSize(); // user tag
           }
@@ -805,8 +666,8 @@ public final class DbSearch {
       if (requiresUnion) {
         sql.append(orderBy(sort, true));
         // LIMIT ?, ?
-        if (hasValidLIMIT && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-          sql.append(' ').append(Db.getInstance().limit(offset, limit));
+        if (hasValidLIMIT) {
+          sql.append(' ').append("LIMIT " + offset + "," + limit);
         }
       }
     }
@@ -817,17 +678,15 @@ public final class DbSearch {
 
     if (hasAppointmentTableConstraints) {
       // SELECT...again...(this time with "appointment as ap")...WHERE...
-      encodeSelect(sort, fetch, true, false, node, hasValidLIMIT);
+      encodeAppointmentSelect(sort, fetch, node, hasValidLIMIT);
       encodeConstraint(node, APPOINTMENT_TABLE_TYPES, true, false);
       if (requiresUnion) {
         sql.append(orderBy(sort, true));
         // LIMIT ?, ?
-        if (hasValidLIMIT && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-          sql.append(' ').append(Db.getInstance().limit(offset, limit));
+        if (hasValidLIMIT) {
+          sql.append(' ').append("LIMIT " + offset + "," + limit);
         }
-        if (requiresUnion) {
-          sql.append(')');
-        }
+        sql.append(')');
       }
     }
 
@@ -835,8 +694,8 @@ public final class DbSearch {
     sql.append(orderBy(sort, true));
 
     // LIMIT ?, ?
-    if (hasValidLIMIT && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-      sql.append(' ').append(Db.getInstance().limit(offset, limit));
+    if (hasValidLIMIT) {
+      sql.append(' ').append("LIMIT " + offset + "," + limit);
     }
 
     PreparedStatement stmt = null;
@@ -845,23 +704,10 @@ public final class DbSearch {
       // Create the statement and bind all our parameters!
       stmt = conn.prepareStatement(sql.toString());
       setParameters(stmt);
-      // Limit query if DB doesn't support LIMIT clause
-      if (hasValidLIMIT && !Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-        stmt.setMaxRows(offset + limit + 1);
-      }
       rs = stmt.executeQuery();
 
       List<Result> result = new ArrayList<>();
       while (rs.next()) {
-        if (hasValidLIMIT && !Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-          if (offset-- > 0) {
-            continue;
-          }
-          if (limit-- <= 0) {
-            break;
-          }
-        }
-
         Object sortkey = getSortKey(rs, sort);
         switch (fetch) {
           case ID:
@@ -1146,7 +992,7 @@ public final class DbSearch {
         }
       }
       if (flags != 0) {
-        sql.append(" AND ").append(Db.getInstance().bitAND("mi.flags", "?")).append(" = ?");
+        sql.append(" AND ").append("mi.flags & ? = ?");
         params.add(flags);
         params.add(bool ? flags : 0);
       }
@@ -1171,9 +1017,7 @@ public final class DbSearch {
           sql.append("EXISTS (SELECT * FROM ").append(DbTag.getTaggedItemTableName(mailbox, "ti"));
           and = true;
           sql.append(" WHERE ");
-          if (!DebugConfig.disableMailboxGroups) {
-            sql.append("mi.mailbox_id = ti.mailbox_id AND ");
-          }
+          sql.append("mi.mailbox_id = ti.mailbox_id AND ");
           sql.append("mi.id = ti.item_id AND ti.tag_id = ?)");
           params.add(tag.getId());
         }
@@ -1185,9 +1029,7 @@ public final class DbSearch {
       sql.append("NOT EXISTS (SELECT * FROM ").append(DbTag.getTaggedItemTableName(mailbox, "ti"));
       and = true;
       sql.append(" WHERE ");
-      if (!DebugConfig.disableMailboxGroups) {
-        sql.append("mi.mailbox_id = ti.mailbox_id AND ");
-      }
+      sql.append("mi.mailbox_id = ti.mailbox_id AND ");
       sql.append("mi.id = ti.item_id AND ")
           .append(DbUtil.whereIn("ti.tag_id", tags.size()))
           .append(')');
@@ -1256,9 +1098,6 @@ public final class DbSearch {
       Object min,
       Object max,
       boolean and) {
-    if (Db.supports(Db.Capability.CASE_SENSITIVE_COMPARISON) && isCaseSensitiveField(column)) {
-      column = "UPPER(" + column + ")";
-    }
     boolean lowValid = range.min >= cutoff;
     boolean highValid = range.max >= cutoff;
     if (!(lowValid || highValid)) {
@@ -1290,9 +1129,6 @@ public final class DbSearch {
 
   private boolean encodeStringRange(
       String column, DbSearchConstraints.StringRange range, boolean and) {
-    if (Db.supports(Db.Capability.CASE_SENSITIVE_COMPARISON) && isCaseSensitiveField(column)) {
-      column = "UPPER(" + column + ")";
-    }
     if (and) {
       sql.append(" AND ");
     }
@@ -1492,7 +1328,6 @@ public final class DbSearch {
       i4msg =
           new ImapMessage(
               getId(),
-              getType(),
               rs.getInt(offset + 1),
               flags,
               DbTag.deserializeTags(rs.getString(offset + 4)));
@@ -1543,60 +1378,6 @@ public final class DbSearch {
     @Override
     public int getParentId() {
       return parentId;
-    }
-  }
-
-  private static final class ResultComparator implements Comparator<Result> {
-    private final SortBy sort;
-
-    ResultComparator(SortBy sort) {
-      this.sort = sort;
-    }
-
-    @Override
-    public int compare(Result o1, Result o2) {
-      switch (sort.getKey()) {
-        case SIZE:
-        case CHANGE_DATE:
-        case DATE:
-          long date1 = (Long) o1.getSortValue();
-          long date2 = (Long) o2.getSortValue();
-          if (date1 != date2) {
-            long diff;
-            if (sort.getDirection() == SortBy.Direction.DESC) {
-              diff = date2 - date1;
-            } else {
-              diff = date1 - date2;
-            }
-            return (diff > 0) ? 1 : -1;
-          }
-          // fall through to ID-based comparison below!
-          break;
-        case SENDER:
-        case SUBJECT:
-        case NAME:
-        case NAME_NATURAL_ORDER:
-          String s1 = (String) o1.getSortValue();
-          String s2 = (String) o2.getSortValue();
-          if (!StringUtil.equal(s1, s2)) {
-            if (sort.getDirection() == SortBy.Direction.DESC) {
-              return StringUtil.compareTo(s2, s1);
-            } else {
-              return StringUtil.compareTo(s1, s2);
-            }
-          }
-          break;
-        case ID:
-        case NONE:
-          break;
-        default:
-          throw new UnsupportedOperationException(sort.getKey().toString());
-      }
-      if (sort.getDirection() == SortBy.Direction.DESC) {
-        return o2.getId() - o1.getId();
-      } else {
-        return o1.getId() - o2.getId();
-      }
     }
   }
 }

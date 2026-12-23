@@ -5,8 +5,8 @@
 
 package com.zimbra.cs.datasource.imap;
 
-import static com.zimbra.common.util.ArrayUtil.toIntArray;
-
+import com.zimbra.cs.db.DbPool;
+import com.zextras.db.DbError;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.google.common.primitives.Ints;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.service.RemoteServiceException;
 import com.zimbra.common.service.ServiceException;
@@ -32,7 +33,6 @@ import com.zimbra.cs.datasource.IOExceptionHandler;
 import com.zimbra.cs.datasource.MessageContent;
 import com.zimbra.cs.datasource.SyncErrorManager;
 import com.zimbra.cs.datasource.SyncUtil;
-import com.zimbra.cs.db.Db;
 import com.zimbra.cs.db.DbDataSource.DataSourceItem;
 import com.zimbra.cs.db.DbDataSource.PurgedConversation;
 import com.zimbra.cs.db.DbDataSource.PurgedMessage;
@@ -41,6 +41,9 @@ import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Threader;
 import com.zimbra.cs.mailclient.CommandFailedException;
@@ -211,9 +214,9 @@ class ImapFolderSync {
     }
 
     private void deleteAllMessagesExcept(Collection<Integer> messageIdsToPreserve) throws ServiceException {
-        List<Integer> messageIds = mailbox.listItemIds(mailbox.getOperationContext(), MailItem.Type.MESSAGE, tracker.getItemId());
+        List<Integer> messageIds = new MailboxItems(mailbox).listItemIds(mailbox.getOperationContext(), MailItem.Type.MESSAGE, tracker.getItemId());
         messageIds.removeAll(messageIdsToPreserve);
-        mailbox.delete(mailbox.getOperationContext(), toIntArray(messageIds), MailItem.Type.MESSAGE, null);
+        new MailboxItems(mailbox).delete(mailbox.getOperationContext(), Ints.toArray(messageIds), MailItem.Type.MESSAGE, null);
     }
 
     private ImapFolder createRemoteFolderAndTracker(Folder folder) throws IOException, ServiceException {
@@ -656,7 +659,7 @@ class ImapFolderSync {
             }
         }
         // Empty local folder so that it will be resynced later
-        mailbox.emptyFolder(null, tracker.getItemId(), false);
+        new MailboxFolders(mailbox).emptyFolder(null, tracker.getItemId(), false);
         localFolder.emptyFolder();
         tracker.deleteMappings();
         tracker.setUidValidity(mailboxInfo.getUidValidity());
@@ -843,7 +846,7 @@ class ImapFolderSync {
                 long uid = md.getUid();
                 IOExceptionHandler.getInstance().trackSyncItem(mailbox, uid);
                 try {
-                    handleFetch(md, flagsByUid, true);
+                    handleFetch(md, flagsByUid);
                     clearError(uid);
                 } catch (OutOfMemoryError e) {
                     Zimbra.halt("Out of memory", e);
@@ -926,7 +929,7 @@ class ImapFolderSync {
 
     protected void refetchPurgedMsgsInConversation(ParsedMessage pm)
             throws ServiceException, IOException {
-        if (!mailbox.getAccount().isFeatureDataSourcePurgingEnabled()) {
+        if (!Provisioning.getInstance().getAccountByMailbox(mailbox).isFeatureDataSourcePurgingEnabled()) {
             return;
         }
         Threader threader = pm.getThreader(ds.getMailbox());
@@ -971,9 +974,9 @@ class ImapFolderSync {
         }
     }
 
-    private void handleFetch(MessageData md, Map<Long, MessageData> flagsByUid, boolean restorePurged)
+    private void handleFetch(MessageData md, Map<Long, MessageData> flagsByUid)
         throws ServiceException, IOException {
-        handleFetch(md, flagsByUid, localFolder.getId(), true, restorePurged);
+        handleFetch(md, flagsByUid, localFolder.getId(), true, true);
     }
 
     private void handleFetch(MessageData md, Map<Long, MessageData> flagsByUid, int folderId, boolean storeSync, boolean restorePurged)
@@ -1055,12 +1058,12 @@ class ImapFolderSync {
 
     private boolean purgedUid(long uid) throws ServiceException {
         String remoteId = String.format("%d_%d", localFolder.getId(), uid);
-        return mailbox.dataSourceMessageIsPurged(ds, remoteId);
+        return new MailboxMail(mailbox).dataSourceMessageIsPurged(ds, remoteId);
     }
 
     private void moveMessages() throws IOException, ServiceException {
         Collection<DataSourceItem> mappings = tracker.getMappings();
-        List<Integer> allIds = mailbox.listItemIds(mailbox.getOperationContext(),
+        List<Integer> allIds = new MailboxItems(mailbox).listItemIds(mailbox.getOperationContext(),
                 MailItem.Type.MESSAGE, tracker.getItemId());
         Integer[] sortedIds = allIds.toArray(new Integer[0]);
 
@@ -1078,8 +1081,8 @@ class ImapFolderSync {
         if (!hasCopyUid())
             return false;
         try {
-            msg = mailbox.getMessageById(null, msgTracker.getItemId());
-            folder = mailbox.getFolderById(null, msg.getFolderId());
+            msg = new MailboxMail(mailbox).getMessageById(null, msgTracker.getItemId());
+            folder = new MailboxFolders(mailbox).getFolderById(null, msg.getFolderId());
         } catch (MailServiceException.NoSuchItemException e) {
             return false;
         }
@@ -1288,7 +1291,7 @@ class ImapFolderSync {
             Throwable cause = e.getCause();
             return cause == null || canContinue(cause);
         } else if (e instanceof SQLException) {
-            return Db.errorMatches((SQLException) e, Db.Error.DUPLICATE_ROW);
+            return DbPool.getDb().matchesError((SQLException) e, DbError.DUPLICATE_ROW);
         } else if (e instanceof CommandFailedException) {
             return ((CommandFailedException) e).canContinue();
         } else {

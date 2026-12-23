@@ -8,6 +8,7 @@ package com.zimbra.cs.mailbox;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.ZimbraLog;
+import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.service.util.ItemId;
 
 import java.util.Date;
@@ -110,7 +111,7 @@ public class AutoSendDraftTask extends ScheduledTask<Object> {
                 : new ItemId(msg.getDraftOrigId(), mbox.getAccountId()));
         mailSender.setReplyType(StringUtil.isNullOrEmpty(msg.getDraftReplyType()) ? null : msg.getDraftReplyType());
         mailSender.setIdentity(StringUtil.isNullOrEmpty(msg.getDraftIdentityId()) ? null
-                : mbox.getAccount().getIdentityById(msg.getDraftIdentityId()));
+                : Provisioning.getInstance().getAccountByMailbox(mbox).getIdentityById(msg.getDraftIdentityId()));
 
         try {
             mailSender.sendMimeMessage(new OperationContext(mbox), mbox, msg.getMimeMessage());
@@ -127,7 +128,7 @@ public class AutoSendDraftTask extends ScheduledTask<Object> {
                     ZimbraLog.scheduler.info(
                             "Deleting draft id=%s after partial send (valid recipients already received it).",
                             draftId);
-                    mbox.delete(null, draftId, MailItem.Type.MESSAGE);
+                    new MailboxItems(mbox).delete(null, draftId, MailItem.Type.MESSAGE);
                 } else {
                     // Nothing was delivered (SEND_ABORTED_ADDRESS_FAILURE / MESSAGE_TOO_BIG);
                     // keep the draft so the user can correct it, but clear autoSendTime so it
@@ -152,7 +153,7 @@ public class AutoSendDraftTask extends ScheduledTask<Object> {
         }
 
         // now delete the draft
-        mbox.delete(null, draftId, MailItem.Type.MESSAGE);
+        new MailboxItems(mbox).delete(null, draftId, MailItem.Type.MESSAGE);
         return null;
     }
 

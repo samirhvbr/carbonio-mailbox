@@ -7,8 +7,10 @@ package com.zimbra.cs.service.mail;
 
 import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
+import com.google.common.primitives.Ints;
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxFolders;
 import com.zimbra.client.ZMountpoint;
 import com.zimbra.common.account.Key;
 import com.zimbra.common.auth.ZAuthToken;
@@ -17,7 +19,6 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
 import com.zimbra.common.soap.SoapProtocol;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.AuthToken;
@@ -32,7 +33,11 @@ import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailItem.TargetConstraint;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxImap;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -45,13 +50,8 @@ import com.zimbra.cs.util.AccountUtil;
 import com.zimbra.soap.SoapEngine;
 import com.zimbra.soap.ZimbraSoapContext;
 import com.zimbra.soap.admin.type.DataSourceType;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+
+import java.util.*;
 
 /**
  * @since May 29, 2005
@@ -272,8 +272,8 @@ public class ItemAction extends MailDocumentHandler {
         localResults =
             ItemActionHelper.UNLOCK(octxt, mbox, responseProto, local, type, tcon).getResult();
       } else if (opStr.equals(MailConstants.OP_INHERIT)) {
-        mbox.alterTag(
-            octxt, ArrayUtil.toIntArray(local), type, Flag.FlagInfo.NO_INHERIT, false, tcon);
+          new MailboxTags(mbox).alterTag(
+            octxt, Ints.toArray(local), type, Flag.FlagInfo.NO_INHERIT, false, tcon);
         localResults = new ItemActionResult(local);
       } else if (opStr.equals(MailConstants.OP_MUTE) && type == MailItem.Type.CONVERSATION) {
         // note that "mute" ignores the tcon value
@@ -294,7 +294,7 @@ public class ItemAction extends MailDocumentHandler {
               .getResult();
         }
       } else if (opStr.equals(MailConstants.OP_RESET_IMAP_UID)) {
-        mbox.resetImapUid(octxt, local);
+        new MailboxImap(mbox).resetImapUid(octxt, local);
 
         localResults = new ItemActionResult(local);
       } else {
@@ -315,13 +315,12 @@ public class ItemAction extends MailDocumentHandler {
     }
 
     // check if default calendar is deleted, if yes, reset default calendar id
-    Integer defaultCalId = mbox.getAccount().getPrefDefaultCalendarId();
-    if (defaultCalId != null
-        && (opStr.equals(MailConstants.OP_TRASH) || opStr.equals(MailConstants.OP_HARD_DELETE))
+    Integer defaultCalId = Provisioning.getInstance().getAccountByMailbox(mbox).getPrefDefaultCalendarId();
+    if ((opStr.equals(MailConstants.OP_TRASH) || opStr.equals(MailConstants.OP_HARD_DELETE))
         && result.mSuccessIds.contains(defaultCalId.toString())) {
       ZimbraLog.mailbox.info(
           "Default calendar deleted, so setting default calendar back to \"Calendar\"");
-      mbox.resetDefaultCalendarId();
+      Provisioning.getInstance().getAccountByMailbox(mbox).resetDefaultCalendarId();
     }
     return result;
   }
@@ -347,12 +346,12 @@ public class ItemAction extends MailDocumentHandler {
         dsId = getDataSourceOfItem(octxt, mbox, item);
       } else if (item instanceof VirtualConversation) {
         VirtualConversation vConv = (VirtualConversation) item;
-        Message msg = mbox.getMessageById(octxt, vConv.getMessageId());
+        Message msg = new MailboxMail(mbox).getMessageById(octxt, vConv.getMessageId());
         dsId = getDataSourceOfItem(octxt, mbox, msg);
       } else if (item instanceof Conversation) {
         Set<String> dsIds = new HashSet<>();
         boolean hasLocal = false;
-        List<Message> messages = mbox.getMessagesByConversation(octxt, item.getId());
+        List<Message> messages = new MailboxMail(mbox).getMessagesByConversation(octxt, item.getId());
         for (Message msg : messages) {
           String msgDsId = getDataSourceOfItem(octxt, mbox, msg);
           if (msgDsId == null) {
@@ -476,9 +475,9 @@ public class ItemAction extends MailDocumentHandler {
 
   private String getDataSourceOfItem(OperationContext octxt, Mailbox mbox, MailItem item)
       throws ServiceException {
-    Folder folder = mbox.getFolderById(octxt, item.getFolderId());
+    Folder folder = new MailboxFolders(mbox).getFolderById(octxt, item.getFolderId());
     Map<Integer, String> dataSources = new HashMap<>();
-    for (DataSource ds : mbox.getAccount().getAllDataSources()) {
+    for (DataSource ds : Provisioning.getInstance().getAccountByMailbox(mbox).getAllDataSources()) {
       dataSources.put(ds.getFolderId(), ds.getId());
     }
     while (folder.getId() != Mailbox.ID_FOLDER_ROOT) {
@@ -492,7 +491,7 @@ public class ItemAction extends MailDocumentHandler {
   }
 
   private Integer getImapTrashFolder(Mailbox mbox, String dsId) throws ServiceException {
-    DataSource ds = mbox.getAccount().getDataSourceById(dsId);
+    DataSource ds = Provisioning.getInstance().getAccountByMailbox(mbox).getDataSourceById(dsId);
     if (ds.getType() == DataSourceType.imap) {
       /* If RFC 6154 is supported, we know exactly what the remote trash folder is.
        * If it's not supported, default to checking folder name.
@@ -573,7 +572,7 @@ public class ItemAction extends MailDocumentHandler {
       if (Provisioning.getInstance().onLocalServer(owner)) {
         try {
           Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(owner);
-          Folder folder = mbox.getFolderById(octxt, iidFolder.getId());
+          Folder folder = new MailboxFolders(mbox).getFolderById(octxt, iidFolder.getId());
           if (!(folder instanceof Mountpoint)) break;
           iidFolder = ((Mountpoint) folder).getTarget();
         } catch (ServiceException e) {
@@ -593,7 +592,7 @@ public class ItemAction extends MailDocumentHandler {
         zoptions.setTargetAccountBy(Key.AccountBy.id);
         ZMailbox zmbx = ZMailbox.getMailbox(zoptions);
         zmbx.setName(owner.getName()); /* need this when logging in using another user's auth */
-        ZFolder zfolder = zmbx.getFolderById(iidFolder.toString(zsc.getAuthtokenAccountId()));
+        ZFolder zfolder = new ZMailboxFolders(zmbx).getFolderById(iidFolder.toString(zsc.getAuthtokenAccountId()));
         if (!(zfolder instanceof ZMountpoint)) break;
         iidFolder =
             new ItemId(((ZMountpoint) zfolder).getCanonicalRemoteId(), zsc.getAuthtokenAccountId());

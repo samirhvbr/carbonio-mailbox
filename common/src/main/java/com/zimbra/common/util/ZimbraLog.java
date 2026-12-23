@@ -8,7 +8,6 @@ package com.zimbra.common.util;
 import com.google.common.base.Strings;
 import java.io.File;
 import java.text.SimpleDateFormat;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -20,6 +19,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.ThreadContext;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.config.Configurator;
 
@@ -334,6 +334,8 @@ public final class ZimbraLog {
   private static final ThreadLocal<Map<String, String>> sContextMap = new ThreadLocal<>();
   private static final ThreadLocal<String> sContextString = new ThreadLocal<>();
 
+  public static final String LOG_CONTEXT_KEY = "zimbra.context";
+
   private static final Set<String> CONTEXT_KEY_ORDER = new LinkedHashSet<>();
 
   static {
@@ -400,10 +402,6 @@ public final class ZimbraLog {
   // this is called from offline and only at LC init, so we are taking chances with race
   private static final Set<String> CONTEXT_FILTER = new HashSet<>();
 
-  public static void addContextFilters(String filters) {
-    CONTEXT_FILTER.addAll(Arrays.asList(filters.split(",")));
-  }
-
   /**
    * Adds a key/value pair to the current thread's logging context. If <tt>key</tt> is null, does
    * nothing. If <tt>value</tt> is null, removes the context entry.
@@ -429,7 +427,7 @@ public final class ZimbraLog {
         sContextMap.set(contextMap);
       }
       String oldValue = contextMap.put(key, value);
-      if (!StringUtil.equal(oldValue, value)) {
+        if (!Objects.equals(oldValue, value)) {
         contextChanged = true;
       }
     }
@@ -443,6 +441,7 @@ public final class ZimbraLog {
     Map<String, String> contextMap = sContextMap.get();
     if (contextMap == null || contextMap.size() == 0) {
       sContextString.set(null);
+      ThreadContext.remove(LOG_CONTEXT_KEY);
       return;
     }
 
@@ -466,12 +465,9 @@ public final class ZimbraLog {
       }
     }
 
-    sContextString.set(sb.toString());
-  }
-
-  /** Adds a <tt>MailItem</tt> id to the current thread's logging context. */
-  public static void addItemToContext(int itemId) {
-    addToContext(C_ITEM, Integer.toString(itemId));
+    String contextString = sb.toString();
+    sContextString.set(contextString);
+    ThreadContext.put(LOG_CONTEXT_KEY, contextString);
   }
 
   /** Removes a key/value pair from the current thread's logging context. */
@@ -479,11 +475,6 @@ public final class ZimbraLog {
     if (key != null) {
       addToContext(key, null);
     }
-  }
-
-  /** Removes a <tt>MailItem</tt> id from the current thread's logging context. */
-  public static void removeItemFromContext(int itemId) {
-    removeFromContext(C_ITEM);
   }
 
   /** Adds account name to the current thread's logging context. */
@@ -521,24 +512,9 @@ public final class ZimbraLog {
     addToContext(C_MID, Integer.toString(mboxId));
   }
 
-  /** Removes mailbox id from the current thread's logging context. */
-  public static void removeMboxFromContext() {
-    removeFromContext(C_MID);
-  }
-
-  /** Adds message id to the current thread's logging context. */
-  public static void addMsgIdToContext(String messageId) {
-    addToContext(C_MSG_ID, messageId);
-  }
-
   /** Adds data source name to the current thread's logging context. */
   public static void addDataSourceNameToContext(String dataSourceName) {
     addToContext(C_DATA_SOURCE_NAME, dataSourceName);
-  }
-
-  /** Removes data source name from the current thread's logging context. */
-  public static void removeDataSourceNameFromContext() {
-    removeFromContext(C_DATA_SOURCE_NAME);
   }
 
   /** Adds port to the current thread's logging context. */
@@ -582,6 +558,7 @@ public final class ZimbraLog {
       contextMap.clear();
     }
     sContextString.remove();
+    ThreadContext.remove(LOG_CONTEXT_KEY);
   }
 
   public static String getStackTrace(int maxDepth) {
@@ -613,10 +590,6 @@ public final class ZimbraLog {
     sb.append(new SimpleDateFormat("HH:mm:ss.SSS").format(new Date(end)));
     sb.append(')');
     return sb.toString();
-  }
-
-  public static void toolSetupInfo() {
-    toolSetupLog4j("INFO", null, false);
   }
 
   /**

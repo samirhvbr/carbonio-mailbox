@@ -21,7 +21,7 @@
 
   <properties>
     <!-- Mailbox version -->
-    <revision>4.40.2</revision>
+    <revision>4.42.3</revision>
     <!-- Maven revision: https://maven.apache.org/maven-ci-friendly.html -->
     <changelist>-SNAPSHOT</changelist>
 
@@ -36,11 +36,12 @@
     </test.argLine>
     <maven.compiler.target>21</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <sonar.version>5.5.0.6356</sonar.version>
+    <sonar.version>5.9.0.7382</sonar.version>
     <jetty.version>12.1.10</jetty.version>
     <jetty.servlet-api.version>4.0.9</jetty.servlet-api.version>
     <lucene.version>3.5.0</lucene.version>
-    <jackson.version>2.15.4</jackson.version>
+    <jackson.version>2.22.4</jackson.version>
+    <jackson-annotations.version>2.22</jackson-annotations.version>
     <bouncycastle.version>1.86</bouncycastle.version>
     <asm.version>8.0.1</asm.version>
     <guava.version>33.3.1-jre</guava.version>
@@ -48,7 +49,6 @@
     <nekohtml.version>1.9.22</nekohtml.version>
     <log4j.version>2.26.1</log4j.version>
     <dom4j.version>2.1.4</dom4j.version>
-    <hsqldb.version>2.7.4</hsqldb.version>
     <mockito.version>5.21.0</mockito.version>
     <unboundid-ldapsdk.version>4.0.5</unboundid-ldapsdk.version>
     <jsr305.version>3.0.2</jsr305.version>
@@ -495,7 +495,7 @@
       <dependency>
         <groupId>com.zextras</groupId>
         <artifactId>mailbox-attribute-manager</artifactId>
-        <version>5.6.0</version>
+        <version>5.8.0</version>
       </dependency>
       <dependency>
         <groupId>com.zextras</groupId>
@@ -596,16 +596,6 @@
         <version>2.10.0</version>
       </dependency>
       <dependency>
-        <groupId>org.hsqldb</groupId>
-        <artifactId>hsqldb</artifactId>
-        <version>${hsqldb.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.hsqldb</groupId>
-        <artifactId>sqltool</artifactId>
-        <version>${hsqldb.version}</version>
-      </dependency>
-      <dependency>
         <groupId>com.fasterxml.jackson.module</groupId>
         <artifactId>jackson-module-jaxb-annotations</artifactId>
         <version>2.8.11</version>
@@ -618,7 +608,7 @@
       <dependency>
         <groupId>com.fasterxml.jackson.core</groupId>
         <artifactId>jackson-annotations</artifactId>
-        <version>${jackson.version}</version>
+        <version>${jackson-annotations.version}</version>
       </dependency>
       <dependency>
         <groupId>com.fasterxml.jackson.core</groupId>

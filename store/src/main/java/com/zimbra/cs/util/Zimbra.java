@@ -6,7 +6,6 @@
 package com.zimbra.cs.util;
 
 import com.zimbra.common.calendar.WellKnownTimeZones;
-import com.zimbra.common.lmtp.SmtpToLmtp;
 import com.zimbra.common.localconfig.ConfigException;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.localconfig.LocalConfig;
@@ -25,6 +24,7 @@ import com.zimbra.cs.account.accesscontrol.RightManager;
 import com.zimbra.cs.account.ldap.LdapAttributeCallbackHelper;
 import com.zimbra.cs.account.ldap.LdapProv;
 import com.zimbra.cs.db.DbPool;
+import com.zextras.db.Db;
 import com.zimbra.cs.db.Versions;
 import com.zimbra.cs.ephemeral.EphemeralStore;
 import com.zimbra.cs.ephemeral.LdapEphemeralStore;
@@ -166,16 +166,16 @@ public final class Zimbra {
     checkForClass("javax.mail.internet.MimeMessage", "javamail-1.4.3.jar");
   }
 
-  public static void startup() {
+  public static void startup(Db db) {
     try {
-      startup(true);
+      startup(true, db);
     } catch (ServiceException se) {
       Zimbra.halt("Exception during startup, aborting server, please check your config", se);
     }
   }
 
-  public static void startupCLI() throws ServiceException {
-    startup(false);
+  public static void startupCLI(Db db) throws ServiceException {
+    startup(false, db);
   }
 
   /**
@@ -184,7 +184,7 @@ public final class Zimbra {
    * @param forMailboxd true if this is the mailboxd process; false for CLI processes
    * @throws ServiceException service exception
    */
-  private static synchronized void startup(boolean forMailboxd) throws ServiceException {
+  private static synchronized void startup(boolean forMailboxd, Db db) throws ServiceException {
     if (sInited) return;
 
     sIsMailboxd = forMailboxd;
@@ -205,7 +205,7 @@ public final class Zimbra {
 
     ZimbraPerf.prepare(ZimbraPerf.ServerID.ZIMBRA);
 
-    DbPool.global();
+    DbPool.global(db);
 
     app.initializeZimbraDb(forMailboxd);
 
@@ -315,13 +315,6 @@ public final class Zimbra {
 
       if (app.supports(AutoProvisionThread.class.getName())) {
         AutoProvisionThread.switchAutoProvThreadIfNecessary();
-      }
-
-      if (LC.smtp_to_lmtp_enabled.booleanValue()) {
-        int smtpPort = LC.smtp_to_lmtp_port.intValue();
-        int lmtpPort = Provisioning.getInstance().getLocalServer().getLmtpBindPort();
-        SmtpToLmtp smtpServer = SmtpToLmtp.startup(smtpPort, "localhost", lmtpPort);
-        smtpServer.setRecipientValidator(new SmtpRecipientValidator());
       }
 
       if (LC.support_timer.booleanValue() && app.supports(AclPushTask.class)) {
@@ -443,7 +436,7 @@ public final class Zimbra {
     try {
       ZimbraLog.system.fatal(message);
     } finally {
-      Runtime.getRuntime().halt(1);
+      haltAfterFlushingLogs();
     }
   }
 
@@ -460,9 +453,17 @@ public final class Zimbra {
       // Fixme: there should be no need to halt the system. However this codebase has so many threads
       //  that during tests they keep the process live and maven surefire crashes because it does not receieve goodbye.
       if (!Objects.equals("true", System.getProperty("runningTests"))) {
-        Runtime.getRuntime().halt(1);
+        haltAfterFlushingLogs();
       }
       }
+  }
+
+  private static void haltAfterFlushingLogs() {
+    try {
+      org.apache.logging.log4j.LogManager.shutdown();
+    } finally {
+      Runtime.getRuntime().halt(1);
+    }
   }
 
   public static boolean isMailboxd() {

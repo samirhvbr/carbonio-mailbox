@@ -14,7 +14,6 @@ public class ZimbraCookie {
 
   public static final String COOKIE_ZM_AUTH_TOKEN = "ZM_AUTH_TOKEN";
   public static final String COOKIE_ZM_ADMIN_AUTH_TOKEN = "ZM_ADMIN_AUTH_TOKEN";
-  public static final String COOKIE_ZM_TRUST_TOKEN = "ZM_TRUST_TOKEN";
   public static final String COOKIE_ZM_JWT = "ZM_JWT";
   public static String PATH_ROOT = "/";
 
@@ -49,10 +48,10 @@ public class ZimbraCookie {
       boolean secure) {
     if (name.equalsIgnoreCase(COOKIE_ZM_AUTH_TOKEN)
         || name.equalsIgnoreCase(COOKIE_ZM_ADMIN_AUTH_TOKEN)) {
-      addCookie(response, name, value, path, maxAge, true, true);
+      addCookie(response, name, value, path, maxAge, true);
       SameSiteAttribute.addSameSiteAttribute(response, "Lax");
     } else {
-      addCookie(response, name, value, path, maxAge, true, secure);
+      addCookie(response, name, value, path, maxAge, secure);
     }
   }
 
@@ -62,7 +61,6 @@ public class ZimbraCookie {
       String value,
       String path,
       Integer maxAge,
-      boolean httpOnly,
       boolean secure) {
     Cookie cookie = new Cookie(name, value);
 
@@ -75,9 +73,7 @@ public class ZimbraCookie {
 
     cookie.setSecure(secure);
 
-    if (httpOnly) {
-      cookie.setHttpOnly(httpOnly);
-    }
+    cookie.setHttpOnly(true);
     response.addCookie(cookie);
   }
 

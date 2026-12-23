@@ -4,6 +4,7 @@ import static com.zimbra.cs.account.Provisioning.SERVICE_MAILCLIENT;
 
 import com.zextras.mailbox.server.MailboxServer;
 import com.zextras.mailbox.server.MailboxServerBuilder;
+import com.zextras.mailbox.server.MailboxServerHooks;
 import com.zextras.mailbox.util.InMemoryLdapServer;
 import com.zextras.mailbox.util.InMemoryLdapServer.Builder;
 import com.zextras.mailbox.util.PortUtil;
@@ -12,7 +13,8 @@ import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.account.ldap.LdapProvisioning;
-import com.zimbra.cs.db.HSQLDB;
+import com.zextras.db.Db;
+import com.zimbra.cs.db.TestMariaDB;
 import java.io.FileOutputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -47,8 +49,11 @@ public class MailboxEnvironmentSetupHelper {
 	private int userHttpsPort = 8443;
 	private String domain = "test.com";
 	private int adminPort = 7071;
+	private int internalApiPort = PortUtil.findFreePort();
+	private int authzApiPort = PortUtil.findFreePort();
 	private final String mailboxHome;
 	private final String timeZoneFile;
+	private MailboxServerHooks hooks = MailboxServerHooks.NONE;
 
 	public MailboxEnvironmentSetupHelper(String mailboxHome, String timeZoneFile) {
 		this.mailboxHome = mailboxHome;
@@ -70,6 +75,21 @@ public class MailboxEnvironmentSetupHelper {
 		return this;
 	}
 
+	public MailboxEnvironmentSetupHelper withHooks(MailboxServerHooks hooks) {
+		this.hooks = hooks;
+		return this;
+	}
+
+	public MailboxEnvironmentSetupHelper withInternalApiPort(int internalApiPort) {
+		this.internalApiPort = internalApiPort;
+		return this;
+	}
+
+	public MailboxEnvironmentSetupHelper withAuthzApiPort(int authzApiPort) {
+		this.authzApiPort = authzApiPort;
+		return this;
+	}
+
 	public MailboxEnvironmentSetupHelper withAdminPort(int adminPort) {
 		this.adminPort = adminPort;
 		return this;
@@ -78,15 +98,17 @@ public class MailboxEnvironmentSetupHelper {
 	public MailboxServer create() throws Exception {
 		setupTestKeyStore();
 
-		LC.zimbra_class_database.setDefault(HSQLDB.class.getName());
-
 		LC.ldap_port.setDefault(LDAP_PORT);
 		LC.zimbra_home.setDefault(mailboxHome);
 		LC.zimbra_log_directory.setDefault(mailboxHome);
 
 		LC.zimbra_server_hostname.setDefault(APP_SERVER_NAME);
 		LC.timezone_file.setDefault(timeZoneFile);
-		HSQLDB.createDatabase(LC.zimbra_home.value() + "/build/test");
+		LC.mailbox_internal_api_port.setDefault(internalApiPort);
+		LC.mailbox_internal_api_bind_address.setDefault("localhost");
+		LC.mailbox_authz_api_port.setDefault(authzApiPort);
+		LC.mailbox_authz_api_bind_address.setDefault("localhost");
+		final Db db = TestMariaDB.start(LC.zimbra_home.value() + "/build/test");
 
 		if (sharedLdapServer == null) {
 			sharedLdapServer = new Builder()
@@ -121,8 +143,9 @@ public class MailboxEnvironmentSetupHelper {
 										ZAttrProvisioning.A_zimbraPop3SSLServerEnabled, "FALSE",
 										ZAttrProvisioning.A_zimbraImapSSLServerEnabled, "FALSE")));
 
-		return new MailboxServerBuilder(provisioning.getConfig(), provisioning.getLocalServer())
+		return new MailboxServerBuilder(provisioning.getConfig(), provisioning.getLocalServer(), db)
 				.withDump(false)
+				.withHooks(hooks)
 				.create();
 	}
 

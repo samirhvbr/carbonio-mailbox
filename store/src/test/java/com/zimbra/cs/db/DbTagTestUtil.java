@@ -5,13 +5,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.cs.db.DbPool.DbConnection;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailItem.UnderlyingData;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxTags;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -71,17 +71,17 @@ public class DbTagTestUtil extends DbTag {
       PreparedStatement stmt = null;
       ResultSet rs = null;
       try {
-          String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "ti.mailbox_id = mi.mailbox_id AND ";
+          String mailboxesMatchAnd = "ti.mailbox_id = mi.mailbox_id AND ";
           stmt = conn.prepareStatement("SELECT mi.id, mi.type, ti.tag_id " +
                   " FROM " + getTaggedItemTableName(mbox, "ti") +
                   " INNER JOIN " + DbMailItem.getMailItemTableName(mbox, "mi") + " ON " + mailboxesMatchAnd + "mi.id = ti.item_id" +
-                  " WHERE " + DbMailItem.IN_THIS_MAILBOX_AND + "type IN " + DbMailItem.NON_SEARCHABLE_TYPES);
+                  " WHERE mi.mailbox_id = ? AND mi.type IN " + DbMailItem.NON_SEARCHABLE_TYPES);
           DbMailItem.setMailboxId(stmt, mbox, 1);
 
           rs = stmt.executeQuery();
           while (rs.next()) {
               int itemId = rs.getInt(1), type = rs.getInt(2), tagId = rs.getInt(3);
-              String tname = tagId > 0 ? tdata.get(tagId).name : mbox.getFlagById(tagId).getName();
+              String tname = tagId > 0 ? tdata.get(tagId).name : new MailboxTags(mbox).getFlagById(tagId).getName();
               fail("found tag " + tname + " on " + MailItem.Type.of((byte) type) + " " + itemId);
           }
       } catch (SQLException e) {
@@ -117,7 +117,7 @@ public class DbTagTestUtil extends DbTag {
               ResultSet rscheck = null;
               try {
                   // make sure the item counts match the tag totals
-                  String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "tag.mailbox_id = ti.mailbox_id AND ";
+                  String mailboxesMatchAnd = "tag.mailbox_id = ti.mailbox_id AND ";
                   stmtcheck = conn.prepareStatement("SELECT id, name FROM " + getTagTableName(mbox, "tag") +
                           " INNER JOIN " + getTaggedItemTableName(mbox, "ti") + " ON " + mailboxesMatchAnd + "tag.id = ti.tag_id" +
                           " WHERE " + inThisMailboxAnd("ti") + "ti.item_id = ?");
@@ -159,11 +159,12 @@ public class DbTagTestUtil extends DbTag {
       PreparedStatement stmt = null;
       ResultSet rs = null;
       try {
-          String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "ti.mailbox_id = mi.mailbox_id AND ";
-          stmt = conn.prepareStatement("SELECT ti.tag_id, COUNT(ti.item_id), " + Db.clauseIFNULL("SUM(mi.unread)", "0") +
+          String mailboxesMatchAnd = "ti.mailbox_id = mi.mailbox_id AND ";
+          stmt = conn.prepareStatement("SELECT ti.tag_id, COUNT(ti.item_id), IFNULL(SUM(mi.unread), 0)" +
                   " FROM " + getTaggedItemTableName(mbox, "ti") +
                   " INNER JOIN " + DbMailItem.getMailItemTableName(mbox, "mi") + " ON " + mailboxesMatchAnd + "mi.id = ti.item_id" +
-                  " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id > 0 AND " + Db.getInstance().bitAND("mi.flags", String.valueOf(Flag.BITMASK_DELETED)) + " = 0" +
+                  " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id > 0 AND mi.flags & "
+              + Flag.BITMASK_DELETED + " = 0" +
                   " GROUP BY ti.tag_id");
           DbMailItem.setMailboxId(stmt, mbox, 1);
 

@@ -19,12 +19,12 @@ import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.dav.DavContext;
 import com.zimbra.cs.dav.DavProtocol;
 import com.zimbra.cs.dav.resource.DavResource;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.Instance;
-import com.zimbra.cs.mailbox.CalendarItem.ReplyInfo;
+import com.zimbra.cs.mailbox.Appointment;
+import com.zimbra.cs.mailbox.Appointment.ReplyInfo;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
 import com.zimbra.cs.mailbox.calendar.FriendlyCalendaringDescription;
@@ -42,6 +42,7 @@ import java.util.Objects;
 import javax.mail.Address;
 import javax.mail.internet.MimeMessage;
 import javax.servlet.http.HttpServletRequest;
+import com.zimbra.cs.mailbox.Appointment.Instance;
 
 public abstract class AutoScheduler {
   public static final String CANCEL_PREFIX = "Cancel: ";
@@ -86,7 +87,7 @@ public abstract class AutoScheduler {
       from = null;
       sender = null;
     } else {
-      calendarAccount = calendarMailbox.getAccount();
+      calendarAccount = Provisioning.getInstance().getAccountByMailbox(calendarMailbox);
       from = AccountUtil.getFriendlyEmailAddress(calendarAccount);
       // Only set sender if not same as from
       if (ctxt.getAuthAccount().equals(calendarAccount)) {
@@ -122,7 +123,7 @@ public abstract class AutoScheduler {
     return (invites == null) || (invites.length <= 0);
   }
 
-  public abstract CalendarItem doSchedulingActions() throws ServiceException;
+  public abstract Appointment doSchedulingActions() throws ServiceException;
 
   private static void addSchedulingMsg(List<AutoScheduleMsg> msgs, AutoScheduleMsg msg) {
     if (msg == null) {
@@ -194,7 +195,7 @@ public abstract class AutoScheduler {
         return null; // no organizer means no scheduling
       }
       // TODO:  Does the auth user have scheduling capability for the calendar
-      if (calendarMailbox.getAccount().sameAccount(organizerAcct)) {
+      if (Provisioning.getInstance().getAccountByMailbox(calendarMailbox).sameAccount(organizerAcct)) {
         return new OrganizerAutoScheduler(
             userMailbox,
             calendarMailbox,
@@ -225,11 +226,11 @@ public abstract class AutoScheduler {
     return null;
   }
 
-  protected CalendarItem persistToCalendar() throws ServiceException {
+  protected Appointment persistToCalendar() throws ServiceException {
     if (null == scidDefault) {
       return null; // Presumably a DELETE
     }
-    return userMailbox.setCalendarItem(
+    return new MailboxCalendar(userMailbox).setCalendarItem(
         ctxt.getOperationContext(),
         calendarMailItemId,
         flags,
@@ -237,15 +238,15 @@ public abstract class AutoScheduler {
         scidDefault,
         scidExceptions,
         replies,
-        CalendarItem.NEXT_ALARM_KEEP_CURRENT);
+        Appointment.NEXT_ALARM_KEEP_CURRENT);
   }
 
-  protected CalendarItem processSchedulingMessages(List<AutoScheduleMsg> msgs)
+  protected Appointment processSchedulingMessages(List<AutoScheduleMsg> msgs)
       throws ServiceException {
     for (AutoScheduleMsg msg : msgs) {
       msg.updateCalendarInfo();
     }
-    CalendarItem newCalItem = persistToCalendar();
+    Appointment newCalItem = persistToCalendar();
 
     for (AutoScheduleMsg msg : msgs) {
       msg.sendSchedulingMsg();
@@ -395,7 +396,7 @@ public abstract class AutoScheduler {
     }
 
     @Override
-    public CalendarItem doSchedulingActions() throws ServiceException {
+    public Appointment doSchedulingActions() throws ServiceException {
       if (isEmpty(origInvites)) {
         return doSchedulingActionsForNewCreate();
       } else {
@@ -403,7 +404,7 @@ public abstract class AutoScheduler {
       }
     }
 
-    private CalendarItem doSchedulingActionsForNewCreate() throws ServiceException {
+    private Appointment doSchedulingActionsForNewCreate() throws ServiceException {
       List<AutoScheduleMsg> msgs = Lists.newArrayList();
       // Always deal with series first
       Invite seriesOrSingletonInvite = Invite.matchingInvite(newInvites, null);
@@ -443,7 +444,7 @@ public abstract class AutoScheduler {
       return processSchedulingMessages(msgs);
     }
 
-    private CalendarItem doSchedulingActionsForUpdate() throws ServiceException {
+    private Appointment doSchedulingActionsForUpdate() throws ServiceException {
       List<AutoScheduleMsg> msgs = Lists.newArrayList();
       // Always deal with series first
       Invite oldSeriesOrSingletonInvite = Invite.matchingInvite(origInvites, null);
@@ -688,7 +689,7 @@ public abstract class AutoScheduler {
     }
 
     @Override
-    public CalendarItem doSchedulingActions() throws ServiceException {
+    public Appointment doSchedulingActions() throws ServiceException {
       List<AutoScheduleMsg> msgs = Lists.newArrayList();
       if (organizer == null) {
         return persistToCalendar();

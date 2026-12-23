@@ -29,9 +29,6 @@ public class ZimbraNamespace {
     public static final QName E_CODE = QName.get("Code", ZIMBRA); 
     public static final QName E_ERROR = QName.get("Error", ZIMBRA); 
     public static final QName E_TRACE = QName.get("Trace", ZIMBRA);
-    public static final QName E_REASON = QName.get("Reason", ZIMBRA);
-    public static final QName E_TEXT = QName.get("Text", ZIMBRA);
-    public static final QName E_DETAIL = QName.get("Detail", ZIMBRA);
     public static final QName E_ARGUMENT = QName.get("a", ZIMBRA);
 
     public static final String A_ONERROR = "onerror";
@@ -46,9 +43,5 @@ public class ZimbraNamespace {
     public static final String E_CREATED  = "created";
     public static final String E_DELETED  = "deleted";
     public static final String E_MODIFIED = "modified";
-    public static final String E_IM       = "im";
-
-    public static final String ZIMBRA_ACCOUNT_STR = "urn:zimbraAccount";
-    public static final Namespace ZIMBRA_ACCOUNT = Namespace.get(ZIMBRA_ACCOUNT_STR);
 
 }

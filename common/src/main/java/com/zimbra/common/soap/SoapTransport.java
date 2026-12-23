@@ -28,17 +28,14 @@ public abstract class SoapTransport {
     private String mTargetAcctId = null;
     private String mTargetAcctName = null;
     private String mSessionId = null;
-    private String mClientIp = null;
     private long mMaxNotifySeq = -1;
     private Element mContext = null;
     private String mUserAgentName;
     private String mUserAgentVersion;
     private DebugListener mDebugListener;
     private String csrfToken;
-    private String trustedToken;
     private boolean voidOnExpired = false;
     private boolean isAdmin = false;
-    private String originalUserAgent;
     public static final String DEFAULT_USER_AGENT_NAME = "Carbonio";
     private static String sDefaultUserAgentName = DEFAULT_USER_AGENT_NAME;
     private static String sDefaultUserAgentVersion;
@@ -64,21 +61,12 @@ public abstract class SoapTransport {
         mPrettyPrint = false;
     }
 
-
     public void setDebugListener(DebugListener listener) {
         mDebugListener = listener;
     }
 
     public DebugListener getDebugListener() {
         return mDebugListener;
-    }
-    /**
-     * Whether or not to pretty-print XML before sending it.
-     *
-     * <p> Default value is <code>false</code>.
-     */
-    public void setPrettyPrint(boolean prettyPrint) {
-        this.mPrettyPrint = prettyPrint;
     }
 
     /**
@@ -132,12 +120,6 @@ public abstract class SoapTransport {
     }
 
     public String getSessionId() { return mSessionId; }
-
-    public void setClientIp(String clientIp) {
-        mClientIp = clientIp;
-    }
-
-    public String getClientIp() { return mClientIp; }
 
     public void setMaxNotifySeq(long seq) {
         mMaxNotifySeq = seq;
@@ -196,14 +178,6 @@ public abstract class SoapTransport {
      */
     public void setCsrfToken(String csrfToken) {
         this.csrfToken = csrfToken;
-    }
-
-    public String getTrustedToken() {
-        return trustedToken;
-    }
-
-    public void setTrustedToken(String trustedToken) {
-        this.trustedToken = trustedToken;
     }
 
     /**
@@ -511,14 +485,6 @@ public abstract class SoapTransport {
 
     public void setAdmin(boolean isAdmin) {
         this.isAdmin = isAdmin;
-    }
-
-    public String getOriginalUserAgent() {
-        return originalUserAgent;
-    }
-
-    public void setOriginalUserAgent(String originalUserAgent) {
-        this.originalUserAgent = originalUserAgent;
     }
 
 }

@@ -6,12 +6,8 @@
 package com.zimbra.cs.account.ldap;
 
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.Provisioning;
-import com.zimbra.cs.fb.ExchangeFreeBusyProvider;
-import java.io.IOException;
 import java.net.ConnectException;
-import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Map;
 import javax.net.ssl.SSLHandshakeException;
@@ -63,36 +59,9 @@ public class Check {
     if (v instanceof String) return new String[] {(String) v};
     else if (v instanceof String[]) {
       String[] value = (String[]) v;
-      if (value != null && value.length > 0) return value;
+      if (value.length > 0) return value;
     }
     throw ServiceException.INVALID_REQUEST("must specifiy: " + name, null);
-  }
-
-  public static Provisioning.Result checkHostnameResolve(String hostname) {
-    try {
-      InetAddress.getByName(hostname);
-    } catch (UnknownHostException e) {
-      return new Provisioning.Result(STATUS_UNKNOWN_HOST, e, null);
-    }
-    return new Provisioning.Result(STATUS_OK, "", null);
-  }
-
-  public static Provisioning.Result checkExchangeAuth(
-      ExchangeFreeBusyProvider.ServerInfo sinfo, Account acct) throws ServiceException {
-    try {
-      int code = ExchangeFreeBusyProvider.checkAuth(sinfo, acct).getCode();
-      switch (code) {
-        case 400:
-        case 404:
-          return new Provisioning.Result(STATUS_BAD_URL, "", null);
-        case 401:
-        case 403:
-          return new Provisioning.Result(STATUS_AUTH_FAILED, "", null);
-      }
-    } catch (IOException e) {
-      return toResult(e, "");
-    }
-    return new Provisioning.Result(STATUS_OK, "", null);
   }
 
   public static Provisioning.Result toResult(Exception e, String dn) {
@@ -105,15 +74,5 @@ public class Check {
     } else {
       return new Provisioning.Result(STATUS_COMMUNICATION_FAILURE, e, dn);
     }
-  }
-
-  private static void testCheckHostnameResolve() {
-    Provisioning.Result r = checkHostnameResolve("slapshot");
-    System.out.println(r);
-  }
-
-  public static void main(String[] args) {
-    testCheckHostnameResolve();
-    // testCheckGal();
   }
 }

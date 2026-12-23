@@ -13,7 +13,9 @@ import com.zimbra.common.soap.Element;
 import com.zimbra.common.util.Pair;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.imap.ImapMessage;
+import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxImap;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.service.util.ItemId;
 import com.zimbra.soap.ZimbraSoapContext;
@@ -43,7 +45,7 @@ public class OpenImapFolder extends MailDocumentHandler {
         if (cursor != null) {
             cursorMsgId = new ItemId(cursor.getId(), mbox.getAccountId()).getId();
         }
-        Pair<List<ImapMessage>, Boolean> openFolderResults = mbox.openImapFolder(octxt, folderId.getId(), limit,
+        Pair<List<ImapMessage>, Boolean> openFolderResults = new MailboxImap(mbox).openImapFolder(octxt, folderId.getId(), limit,
                 cursorMsgId);
         List<ImapMessage> msgs = openFolderResults.getFirst();
         boolean hasMore = openFolderResults.getSecond();
@@ -51,7 +53,7 @@ public class OpenImapFolder extends MailDocumentHandler {
         for (ImapMessage msg: msgs) {
             msgId = msg.getMsgId();
             int imapUid = msg.getImapUid();
-            String type = msg.getType().toString();
+            String type = MailItem.Type.MESSAGE.toString();
             int flags = msg.getFlags();
             String tags = msg.getTags() == null ? null : Joiner.on(",").join(msg.getTags());
             ImapMessageInfo info = new ImapMessageInfo(msgId, imapUid, type, flags, tags);

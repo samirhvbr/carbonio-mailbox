@@ -29,9 +29,8 @@ import com.zimbra.cs.index.SortBy;
 import com.zimbra.cs.index.ZimbraQueryResults;
 import com.zimbra.cs.mailbox.ACL;
 import com.zimbra.cs.mailbox.Appointment;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.Instance;
-import com.zimbra.cs.mailbox.Chat;
+import com.zimbra.cs.mailbox.Appointment.AlarmData;
+import com.zimbra.cs.mailbox.Appointment.Instance;
 import com.zimbra.cs.mailbox.Contact;
 import com.zimbra.cs.mailbox.Conversation;
 import com.zimbra.cs.mailbox.DeliveryOptions;
@@ -42,9 +41,15 @@ import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.MailServiceException.ExportPeriodNotSpecifiedException;
 import com.zimbra.cs.mailbox.MailServiceException.ExportPeriodTooLongException;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxContact;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxMaintenance;
 import com.zimbra.cs.mailbox.MailboxManager;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Message.CalendarItemInfo;
 import com.zimbra.cs.mailbox.Mountpoint;
@@ -326,8 +331,7 @@ public abstract class ArchiveFormatter extends Formatter {
         EnumSet.of(
             MailItem.Type.MESSAGE,
             MailItem.Type.CONTACT,
-            MailItem.Type.APPOINTMENT,
-            MailItem.Type.CHAT);
+            MailItem.Type.APPOINTMENT);
     ArchiveOutputStream aos = null;
     String types = context.getTypesString();
     MailboxMaintenance maintenance = null;
@@ -454,11 +458,11 @@ public abstract class ArchiveFormatter extends Formatter {
           calendarQuery = calendarQuery + " appt-end:<" + context.getEndTime();
         }
 
-        if (query == null || query.equals("")) {
+        if (query.equals("")) {
           SortPath sp = new SortPath();
 
           for (MailItem.Type type : sysTypes) {
-            List<MailItem> items = context.targetMailbox.getItemList(context.opContext, type);
+            List<MailItem> items = new MailboxItems(context.targetMailbox).getItemList(context.opContext, type);
 
             items.sort(sp);
             for (MailItem item : items) {
@@ -582,7 +586,7 @@ public abstract class ArchiveFormatter extends Formatter {
 
     if (!version && mi.isTagged(Flag.FlagInfo.VERSIONED)) {
       for (MailItem rev :
-          context.targetMailbox.getAllRevisions(context.opContext, mi.getId(), mi.getType())) {
+          new MailboxItems(context.targetMailbox).getAllRevisions(context.opContext, mi.getId(), mi.getType())) {
         if (mi.getVersion() != rev.getVersion())
           aos = saveItem(context, rev, fldrs, cnts, true, aos, charsetEncoder, names);
       }
@@ -602,10 +606,6 @@ public abstract class ArchiveFormatter extends Formatter {
         } else {
           ext = "ics";
         }
-        break;
-
-      case CHAT:
-        ext = "chat";
         break;
 
       case CONTACT:
@@ -660,7 +660,7 @@ public abstract class ArchiveFormatter extends Formatter {
 
     fldr = fldrs.get(fid);
     if (fldr == null) {
-      Folder f = mi.getMailbox().getFolderById(context.opContext, fid);
+      Folder f = new MailboxFolders(mi.getMailbox()).getFolderById(context.opContext, fid);
 
       cnts.put(fid, 1);
       fldr = f.getPath();
@@ -703,8 +703,8 @@ public abstract class ArchiveFormatter extends Formatter {
       byte[] data = null;
       String path =
           mi instanceof Contact
-              ? getEntryName(mi, fldr, name, ext, charsetEncoder, names)
-              : getEntryName(mi, fldr, name, ext, charsetEncoder, false);
+              ? getEntryName(mi, fldr, name, ext, names)
+              : getEntryName(mi, fldr, name, ext);
       long miSize = mi.getSize();
 
       if (miSize == 0 && mi.getDigest() != null) {
@@ -721,11 +721,11 @@ public abstract class ArchiveFormatter extends Formatter {
         aos = getOutputStream(context, charsetEncoder.charset().name());
       }
 
-      if ((mi instanceof CalendarItem)
+      if ((mi instanceof Appointment)
           && (context.getStartTime() != TIME_UNSPECIFIED
               || context.getEndTime() != TIME_UNSPECIFIED)) {
         Collection<Instance> instances =
-            ((CalendarItem) mi)
+            ((Appointment) mi)
                 .expandInstances(context.getStartTime(), context.getEndTime(), false);
         if (instances.isEmpty()) {
           return aos;
@@ -755,16 +755,16 @@ public abstract class ArchiveFormatter extends Formatter {
         aos.putNextEntry(aoe);
         aos.write(metaData);
         aos.closeEntry();
-      } else if (mi instanceof CalendarItem) {
+      } else if (mi instanceof Appointment) {
         Browser browser = HttpUtil.guessBrowser(context.req);
-        List<CalendarItem> calItems = new ArrayList<>();
+        List<Appointment> calItems = new ArrayList<>();
         boolean needAppleICalHacks = Browser.APPLE_ICAL.equals(browser);
         boolean useOutlookCompatMode = Browser.IE.equals(browser);
         OperationContext octxt =
             new OperationContext(context.getAuthAccount(), context.isUsingAdminPrivileges());
         StringWriter writer = new StringWriter();
-        calItems.add((CalendarItem) mi);
-        context.targetMailbox.writeICalendarForCalendarItems(
+        calItems.add((Appointment) mi);
+        new MailboxCalendar(context.targetMailbox).writeICalendarForCalendarItems(
             writer, octxt, calItems, useOutlookCompatMode, true, needAppleICalHacks, true);
         data = writer.toString().getBytes(charsetEncoder.charset());
       } else if (mi instanceof Contact) {
@@ -812,7 +812,7 @@ public abstract class ArchiveFormatter extends Formatter {
             }
             aoe =
                 aos.newOutputEntry(
-                    getEntryName(mi, "", name, ext, charsetEncoder, attachmentNames),
+                    getEntryName(mi, "", name, ext, attachmentNames),
                     mi.getType().toString(),
                     mi.getType().toByte(),
                     mi.getDate());
@@ -885,9 +885,8 @@ public abstract class ArchiveFormatter extends Formatter {
       String fldr,
       String name,
       String ext,
-      CharsetEncoder encoder,
       Set<String> names) {
-    String path = getEntryName(mi, fldr, name, ext, encoder, false);
+    String path = getEntryName(mi, fldr, name, ext);
     int counter = 0;
     String lpath;
     do {
@@ -905,12 +904,8 @@ public abstract class ArchiveFormatter extends Formatter {
     return path;
   }
 
-  /**
-   * Get entry name. If prefix is true guarantee uniqueness by prepending itemId. If prefix is false
-   * caller must guarantee uniqueness
-   */
-  private String getEntryName(
-      MailItem mi, String fldr, String name, String ext, CharsetEncoder encoder, boolean prefix) {
+  /** Get entry name. Caller must guarantee uniqueness */
+  private String getEntryName(MailItem mi, String fldr, String name, String ext) {
     String path;
 
     if (Strings.isNullOrEmpty(name)) {
@@ -918,9 +913,6 @@ public abstract class ArchiveFormatter extends Formatter {
     }
     if (Strings.isNullOrEmpty(name)) {
       name = mi.getSubject();
-    }
-    if (prefix && !Strings.isNullOrEmpty(name)) {
-      name = Strings.padStart(mi.getId() + "", 10, '0') + "-" + sanitize(name, encoder);
     }
     if (Strings.isNullOrEmpty(name)) {
       name = mi.getType().toString() + '-' + mi.getId();
@@ -987,7 +979,7 @@ public abstract class ArchiveFormatter extends Formatter {
       Map<String, Integer> digestToID = null;
       try {
         digestToID =
-            fldr.getMailbox().getDigestsForItems(octxt, MailItem.Type.MESSAGE, fldr.getId());
+            new MailboxItems(fldr.getMailbox()).getDigestsForItems(octxt, MailItem.Type.MESSAGE, fldr.getId());
         ZimbraLog.misc.debug(
             "digestsToIDs map folder %s has size %s", fldr.getName(), digestToID.size());
       } catch (Exception e) {
@@ -1059,7 +1051,6 @@ public abstract class ArchiveFormatter extends Formatter {
       flist = fldr.getSubfolderHierarchy();
       if (r == Resolve.Reset) {
         for (Folder f : flist) {
-          if (context.targetMailbox.isImmutableSystemFolder(f.getId())) continue;
 
           try {
             List<Integer> delIds;
@@ -1072,12 +1063,11 @@ public abstract class ArchiveFormatter extends Formatter {
             */
             if (searchTypes == null) {
               delIds =
-                  context.targetMailbox.listItemIds(
+                  new MailboxItems(context.targetMailbox).listItemIds(
                       context.opContext, MailItem.Type.UNKNOWN, f.getId());
             } else {
               delIds =
-                  context
-                      .targetMailbox
+                  new MailboxItems(context.targetMailbox)
                       .getItemIds(context.opContext, f.getId())
                       .getIds(searchTypes);
             }
@@ -1094,7 +1084,7 @@ public abstract class ArchiveFormatter extends Formatter {
             while (i < delIds.size()) {
               delIdsArray[i++] = Mailbox.ID_AUTO_INCREMENT;
             }
-            context.targetMailbox.delete(
+            new MailboxItems(context.targetMailbox).delete(
                 context.opContext, delIdsArray, MailItem.Type.UNKNOWN, null);
           } catch (MailServiceException e) {
             if (e.getCode() != MailServiceException.NO_SUCH_FOLDER) {
@@ -1211,14 +1201,13 @@ public abstract class ArchiveFormatter extends Formatter {
     ZimbraLog.misc.warn("ArchiveFormatter addError:%s", s, ex);
   }
 
-  private Folder createParent(
-      UserServletContext context, Map<Object, Folder> fmap, String path, MailItem.Type view)
+  private Folder createParent(UserServletContext context, Map<Object, Folder> fmap, String path)
       throws ServiceException {
     String parent = path.substring(0, path.lastIndexOf('/'));
     if (parent.equals("")) {
       parent = "/";
     }
-    return createPath(context, fmap, parent, view);
+    return createPath(context, fmap, parent, MailItem.Type.UNKNOWN);
   }
 
   private Folder createPath(
@@ -1228,10 +1217,10 @@ public abstract class ArchiveFormatter extends Formatter {
 
     if ((fldr = fmap.get(path)) == null) {
       try {
-        fldr = context.targetMailbox.getFolderByPath(context.opContext, path);
+        fldr = new MailboxFolders(context.targetMailbox).getFolderByPath(context.opContext, path);
       } catch (Exception e) {
         fldr =
-            context.targetMailbox.createFolder(
+            new MailboxFolders(context.targetMailbox).createFolder(
                 context.opContext, path, new Folder.FolderOptions().setDefaultView(view));
       }
       fmap.put(fldr.getId(), fldr);
@@ -1243,6 +1232,17 @@ public abstract class ArchiveFormatter extends Formatter {
       throw FormatterServiceException.INVALID_TYPE(view.toString(), path);
     }
     return fldr;
+  }
+
+  private static boolean isSameOrDescendantPath(String path, String folderPath) {
+    return path.equals(folderPath) || path.startsWith(folderPath + '/');
+  }
+
+  private static String pathUnderFolder(String dir, String folderPath) {
+    String base = folderPath.endsWith("/") ? folderPath : folderPath + '/';
+    String relative = dir.substring(dir.startsWith(base) ? base.length() : 1);
+    String path = base + relative;
+    return path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
   }
 
   private static final String[] NO_TAGS = new String[0];
@@ -1314,7 +1314,7 @@ public abstract class ArchiveFormatter extends Formatter {
       boolean root =
           fldr.getId() == Mailbox.ID_FOLDER_ROOT
               || fldr.getId() == Mailbox.ID_FOLDER_USER_ROOT
-              || id.path.startsWith(fldr.getPath() + '/');
+              || isSameOrDescendantPath(id.path, fldr.getPath());
 
       if ((ids != null && Arrays.binarySearch(ids, id.ud.id) < 0)
           || (types != null && !types.contains(MailItem.Type.of(id.ud.type)))) return;
@@ -1331,37 +1331,36 @@ public abstract class ArchiveFormatter extends Formatter {
       if (path.endsWith("/") && !path.equals("/")) {
         path = path.substring(0, path.length() - 1);
       }
-      if (mbox.isImmutableSystemFolder(id.ud.folderId)) return;
 
       switch (mi.getType()) {
         case APPOINTMENT:
-          CalendarItem ci = (CalendarItem) mi;
+          Appointment ci = (Appointment) mi;
 
           fldr = createPath(context, fmap, path, MailItem.Type.APPOINTMENT);
           if (!root || r != Resolve.Reset) {
-            CalendarItem oldCI = null;
+            Appointment oldCI = null;
 
             try {
-              oldCI = mbox.getCalendarItemByUid(octxt, ci.getUid());
+              oldCI = new MailboxCalendar(mbox).getCalendarItemByUid(octxt, ci.getUid());
             } catch (Exception e) {
             }
             if (oldCI != null && r == Resolve.Replace) {
-              mbox.delete(octxt, oldCI.getId(), oldCI.getType());
+              new MailboxItems(mbox).delete(octxt, oldCI.getId(), oldCI.getType());
             } else {
               oldItem = oldCI;
             }
           }
           if (oldItem == null || r != Resolve.Skip) {
-            CalendarItem.AlarmData ad = ci.getAlarmData();
+            AlarmData ad = ci.getAlarmData();
             byte[] data = readArchiveEntry(ais, aie);
             Map<Integer, MimeMessage> blobMimeMsgMap =
-                data == null ? null : CalendarItem.decomposeBlob(data);
+                data == null ? null : Appointment.decomposeBlob(data);
             SetCalendarItemData defScid = new SetCalendarItemData();
             SetCalendarItemData[] exceptionScids = null;
             Invite[] invs = ci.getInvites();
             MimeMessage mm;
 
-            if (invs != null && invs.length > 0) {
+            if (invs.length > 0) {
               defScid.invite = invs[0];
               if (blobMimeMsgMap != null
                   && (mm = blobMimeMsgMap.get(defScid.invite.getMailItemId())) != null) {
@@ -1381,7 +1380,7 @@ public abstract class ArchiveFormatter extends Formatter {
                 }
               }
               newItem =
-                  mbox.setCalendarItem(
+                  new MailboxCalendar(mbox).setCalendarItem(
                       octxt,
                       oldItem != null && r == Resolve.Modify ? oldItem.getFolderId() : fldr.getId(),
                       ci.getFlagBitmask(),
@@ -1389,47 +1388,16 @@ public abstract class ArchiveFormatter extends Formatter {
                       defScid,
                       exceptionScids,
                       ci.getAllReplies(),
-                      ad == null ? CalendarItem.NEXT_ALARM_KEEP_CURRENT : ad.getNextAt());
+                      ad == null ? Appointment.NEXT_ALARM_KEEP_CURRENT : ad.getNextAt());
             }
           }
           break;
-        case CHAT:
-          Chat chat = (Chat) mi;
-          byte[] content = readArchiveEntry(ais, aie);
-          pm = new ParsedMessage(content, mi.getDate(), mbox.attachmentsIndexingEnabled());
-          fldr = createPath(context, fmap, path, MailItem.Type.CHAT);
-          if (root && r != Resolve.Reset) {
-            Chat oldChat = null;
-
-            try {
-              oldChat = mbox.getChatById(octxt, chat.getId());
-              if (oldChat.getFolderId() != fldr.getId()) {
-                oldChat = null;
-              }
-            } catch (Exception e) {
-            }
-            if (oldChat != null
-                && chat.getSender().equals(oldChat.getSender())
-                && chat.getSubject().equals(oldChat.getSubject())) {
-              if (r == Resolve.Replace) {
-                mbox.delete(octxt, oldChat.getId(), oldChat.getType());
-              } else {
-                oldItem = oldChat;
-                if (r == Resolve.Modify) newItem = mbox.updateChat(octxt, pm, oldItem.getId());
-              }
-            }
-          }
-          if (oldItem == null)
-            newItem =
-                mbox.createChat(octxt, pm, fldr.getId(), chat.getFlagBitmask(), chat.getTags());
-          break;
-
         case CONVERSATION:
           Conversation cv = (Conversation) mi;
 
           if (r != Resolve.Reset && r != Resolve.Skip) {
             try {
-              oldItem = mbox.getConversationByHash(octxt, Mailbox.getHash(cv.getSubject()));
+              oldItem = new MailboxMail(mbox).getConversationByHash(octxt, Mailbox.getHash(cv.getSubject()));
             } catch (Exception e) {
             }
           }
@@ -1453,11 +1421,11 @@ public abstract class ArchiveFormatter extends Formatter {
 
               if (email.equals(oldemail) && first.equals(oldfirst) && name.equals(oldname)) {
                 if (r == Resolve.Replace) {
-                  mbox.delete(octxt, oldContact.getId(), oldContact.getType());
+                  new MailboxItems(mbox).delete(octxt, oldContact.getId(), oldContact.getType());
                 } else {
                   oldItem = oldContact;
                   if (r == Resolve.Modify) {
-                    mbox.modifyContact(
+                    new MailboxContact(mbox).modifyContact(
                         octxt,
                         oldItem.getId(),
                         new ParsedContact(ct.getFields(), readArchiveEntry(ais, aie)));
@@ -1468,7 +1436,7 @@ public abstract class ArchiveFormatter extends Formatter {
           }
           if (oldItem == null) {
             newItem =
-                mbox.createContact(
+                new MailboxContact(mbox).createContact(
                     octxt,
                     new ParsedContact(ct.getFields(), readArchiveEntry(ais, aie)),
                     fldr.getId(),
@@ -1492,35 +1460,35 @@ public abstract class ArchiveFormatter extends Formatter {
               || view == MailItem.Type.TAG) break;
 
           try {
-            oldF = mbox.getFolderByPath(octxt, path);
+            oldF = new MailboxFolders(mbox).getFolderByPath(octxt, path);
           } catch (Exception e) {
           }
           if (oldF != null) {
             oldItem = oldF;
             if (r != Resolve.Skip) {
               if (!f.getUrl().equals(oldF.getUrl())) {
-                mbox.setFolderUrl(octxt, oldF.getId(), f.getUrl());
+                new MailboxFolders(mbox).setFolderUrl(octxt, oldF.getId(), f.getUrl());
               }
               if (doACL) {
                 ACL oldACL = oldF.getACL();
 
                 if ((acl == null && oldACL != null)
                     || (acl != null && (oldACL == null || !acl.equals(oldACL)))) {
-                  mbox.setPermissions(octxt, oldF.getId(), acl);
+                  new MailboxFolders(mbox).setPermissions(octxt, oldF.getId(), acl);
                 }
               }
             }
           }
           if (oldItem == null) {
-            fldr = createParent(context, fmap, path, Folder.Type.UNKNOWN);
+            fldr = createParent(context, fmap, path);
             Folder.FolderOptions fopt = new Folder.FolderOptions();
             fopt.setDefaultView(f.getDefaultView())
                 .setFlags(f.getFlagBitmask())
                 .setColor(f.getColor())
                 .setUrl(f.getUrl());
-            newItem = fldr = mbox.createFolder(octxt, f.getName(), fldr.getId(), fopt);
+            newItem = fldr = new MailboxFolders(mbox).createFolder(octxt, f.getName(), fldr.getId(), fopt);
             if (doACL && acl != null) {
-              mbox.setPermissions(octxt, fldr.getId(), acl);
+              new MailboxFolders(mbox).setPermissions(octxt, fldr.getId(), acl);
             }
             fmap.put(fldr.getId(), fldr);
             fmap.put(fldr.getPath(), fldr);
@@ -1534,7 +1502,7 @@ public abstract class ArchiveFormatter extends Formatter {
           fldr = createPath(context, fmap, path, Folder.Type.MESSAGE);
           if (root && r != Resolve.Reset) {
             try {
-              oldMsg = mbox.getMessageById(octxt, msg.getId());
+              oldMsg = new MailboxMail(mbox).getMessageById(octxt, msg.getId());
               if (!msg.getDigest().equals(oldMsg.getDigest())
                   || oldMsg.getFolderId() != fldr.getId()) {
                 oldMsg = null;
@@ -1545,7 +1513,7 @@ public abstract class ArchiveFormatter extends Formatter {
           if (oldMsg == null) {
             Integer digestId = digestInfo.getIdForDigest(fldr, mi.getDigest());
             if (digestId != null) {
-              oldMsg = mbox.getMessageById(octxt, digestId);
+              oldMsg = new MailboxMail(mbox).getMessageById(octxt, digestId);
               if (!msg.getDigest().equals(oldMsg.getDigest())) {
                 oldMsg = null;
               }
@@ -1556,7 +1524,7 @@ public abstract class ArchiveFormatter extends Formatter {
               ZimbraLog.misc.debug(
                   "Deleting old msg with id=%s as has same digest='%s'",
                   oldMsg.getId(), mi.getDigest());
-              mbox.delete(octxt, oldMsg.getId(), oldMsg.getType());
+              new MailboxItems(mbox).delete(octxt, oldMsg.getId(), oldMsg.getType());
             } else {
               oldItem = oldMsg;
             }
@@ -1573,7 +1541,7 @@ public abstract class ArchiveFormatter extends Formatter {
                     .setFlags(msg.getFlagBitmask())
                     .setTags(msg.getTags());
             newItem =
-                mbox.addMessage(
+                new MailboxMail(mbox).addMessage(
                     octxt, ais.getInputStream(), (int) aie.getSize(), msg.getDate(), opt, null, id);
           }
           break;
@@ -1583,7 +1551,7 @@ public abstract class ArchiveFormatter extends Formatter {
           MailItem oldMP = null;
 
           try {
-            oldMP = mbox.getItemByPath(octxt, path);
+            oldMP = new MailboxItems(mbox).getItemByPath(octxt, path);
             if (oldMP.getType() == mi.getType()) {
               oldMP = null;
             }
@@ -1591,15 +1559,15 @@ public abstract class ArchiveFormatter extends Formatter {
           }
           if (oldMP != null) {
             if (r == Resolve.Modify || r == Resolve.Replace) {
-              mbox.delete(octxt, oldMP.getId(), oldMP.getType());
+              new MailboxItems(mbox).delete(octxt, oldMP.getId(), oldMP.getType());
             } else {
               oldItem = oldMP;
             }
           }
           if (oldItem == null) {
-            fldr = createParent(context, fmap, path, Folder.Type.UNKNOWN);
+            fldr = createParent(context, fmap, path);
             newItem =
-                mbox.createMountpoint(
+                new MailboxFolders(mbox).createMountpoint(
                     context.opContext,
                     fldr.getId(),
                     mp.getName(),
@@ -1617,7 +1585,7 @@ public abstract class ArchiveFormatter extends Formatter {
           MailItem oldSF = null;
 
           try {
-            oldSF = mbox.getItemByPath(octxt, path);
+            oldSF = new MailboxItems(mbox).getItemByPath(octxt, path);
             if (oldSF.getType() == mi.getType()) {
               oldSF = null;
             }
@@ -1625,18 +1593,18 @@ public abstract class ArchiveFormatter extends Formatter {
           }
           if (oldSF != null) {
             if (r == Resolve.Modify) {
-              mbox.modifySearchFolder(
+              new MailboxFolders(mbox).modifySearchFolder(
                   octxt, oldSF.getId(), sf.getQuery(), sf.getReturnTypes(), sf.getSortField());
             } else if (r == Resolve.Replace) {
-              mbox.delete(octxt, oldSF.getId(), oldSF.getType());
+              new MailboxItems(mbox).delete(octxt, oldSF.getId(), oldSF.getType());
             } else {
               oldItem = oldSF;
             }
           }
           if (oldItem == null) {
-            fldr = createParent(context, fmap, path, MailItem.Type.UNKNOWN);
+            fldr = createParent(context, fmap, path);
             newItem =
-                mbox.createSearchFolder(
+                new MailboxFolders(mbox).createSearchFolder(
                     octxt,
                     fldr.getId(),
                     sf.getName(),
@@ -1652,22 +1620,22 @@ public abstract class ArchiveFormatter extends Formatter {
           Tag tag = (Tag) mi;
 
           try {
-            Tag oldTag = mbox.getTagByName(octxt, tag.getName());
+            Tag oldTag = new MailboxTags(mbox).getTagByName(octxt, tag.getName());
             oldItem = oldTag;
           } catch (Exception e) {
           }
           if (oldItem == null) {
-            newItem = mbox.createTag(octxt, tag.getName(), tag.getColor());
+            newItem = new MailboxTags(mbox).createTag(octxt, tag.getName(), tag.getColor());
           }
           break;
       }
 
       if (newItem != null) {
         if (mi.getColor() != newItem.getColor()) {
-          mbox.setColor(octxt, newItem.getId(), newItem.getType(), mi.getColor());
+          new MailboxItems(mbox).setColor(octxt, newItem.getId(), newItem.getType(), mi.getColor());
         }
         if (!id.flags.equals(newItem.getFlagString()) || !id.tagsEqual(newItem)) {
-          mbox.setTags(
+          new MailboxTags(mbox).setTags(
               octxt,
               newItem.getId(),
               newItem.getType(),
@@ -1677,10 +1645,10 @@ public abstract class ArchiveFormatter extends Formatter {
         }
       } else if (oldItem != null && r == Resolve.Modify) {
         if (mi.getColor() != oldItem.getColor()) {
-          mbox.setColor(octxt, oldItem.getId(), oldItem.getType(), mi.getColor());
+          new MailboxItems(mbox).setColor(octxt, oldItem.getId(), oldItem.getType(), mi.getColor());
         }
         if (!id.flags.equals(oldItem.getFlagString()) || !id.tagsEqual(oldItem)) {
-          mbox.setTags(
+          new MailboxTags(mbox).setTags(
               octxt,
               oldItem.getId(),
               oldItem.getType(),
@@ -1720,7 +1688,7 @@ public abstract class ArchiveFormatter extends Formatter {
     List<Contact> contactList = contacts.get(folderId);
     if (contactList == null) {
       try {
-        contactList = mbox.getContactList(octxt, folderId);
+        contactList = new MailboxContact(mbox).getContactList(octxt, folderId);
         contacts.put(folderId, contactList);
       } catch (ServiceException e) {
         ZimbraLog.mailbox.info("unable to get contact list for mailbox %s", mbox.getId());
@@ -1791,17 +1759,13 @@ public abstract class ArchiveFormatter extends Formatter {
       }
       if (dir.equals("")) {
         if (fldr.getPath().equals("/")) {
-          fldr = mbox.getFolderById(oc, defaultFldr);
+          fldr = new MailboxFolders(mbox).getFolderById(oc, defaultFldr);
         }
         if (fldr.getDefaultView() != MailItem.Type.UNKNOWN && fldr.getDefaultView() != view) {
           throw FormatterServiceException.INVALID_TYPE(view.toString(), fldr.getPath());
         }
       } else {
-        String s = fldr.getPath();
-
-        if (!s.endsWith("/")) s += '/';
-        if (dir.startsWith(s)) dir = dir.substring(s.length());
-        fldr = createPath(context, fmap, fldr.getPath() + dir, view);
+        fldr = createPath(context, fmap, pathUnderFolder(dir, fldr.getPath()), view);
       }
       switch (type) {
         case APPOINTMENT:
@@ -1832,15 +1796,14 @@ public abstract class ArchiveFormatter extends Formatter {
           } else {
             List<VCard> cards = VCard.parseVCard(new String(readArchiveEntry(ais, aie), UTF8));
 
-            if (cards == null
-                || cards.size() == 0
+            if (cards.size() == 0
                 || (cards.size() == 1 && cards.get(0).fields.isEmpty())) {
               addError(errs, FormatterServiceException.MISSING_VCARD_FIELDS(name));
               return;
             }
             for (VCard vcf : cards) {
               if (vcf.fields.isEmpty()) continue;
-              mbox.createContact(oc, vcf.asParsedContact(), fldr.getId(), null);
+              new MailboxContact(mbox).createContact(oc, vcf.asParsedContact(), fldr.getId(), null);
             }
           }
           break;
@@ -1849,7 +1812,7 @@ public abstract class ArchiveFormatter extends Formatter {
           DeliveryOptions opt =
               new DeliveryOptions().setFolderId(fldr.getId()).setNoICal(true).setFlags(flags);
 
-          mbox.addMessage(
+          new MailboxMail(mbox).addMessage(
               oc,
               ais.getInputStream(),
               (int) aie.getSize(),

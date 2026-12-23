@@ -16,7 +16,6 @@ import java.util.Set;
 
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.db.DbPool.DbConnection;
@@ -64,13 +63,11 @@ public class DbBlobConsistency {
                 " item_id BETWEEN " + minId + " AND " + maxId +
                 " AND blob_digest IS NOT NULL " +
                 "AND locator = " + volumeId);
-            if (!DebugConfig.disableMailboxGroups) {
-                stmt.setInt(1, mbox.getId());
-                stmt.setInt(2, mbox.getId());
-                stmt.setInt(3, mbox.getId());
-                stmt.setInt(4, mbox.getId());
-            }
-            Db.getInstance().enableStreaming(stmt);
+            stmt.setInt(1, mbox.getId());
+            stmt.setInt(2, mbox.getId());
+            stmt.setInt(3, mbox.getId());
+            stmt.setInt(4, mbox.getId());
+            DbUtil.enableStreaming(stmt);
             rs = stmt.executeQuery();
             while (rs.next()) {
                 BlobInfo info = new BlobInfo();
@@ -93,72 +90,12 @@ public class DbBlobConsistency {
     }
 
 
-    public static Collection<BlobInfo> getExternalMailItemBlobInfo(DbConnection conn, Mailbox mbox, int minId, int maxId) throws ServiceException {
-        return getExternalMailItemBlobInfo(conn, mbox, minId, maxId, false);
-    }
 
-    public static Collection<BlobInfo> getExternalMailItemDumpsterBlobInfo(DbConnection conn, Mailbox mbox, int minId, int maxId) throws ServiceException {
-        return getExternalMailItemBlobInfo(conn, mbox, minId, maxId, true);
-    }
 
-    private static Collection<BlobInfo> getExternalMailItemBlobInfo(DbConnection conn, Mailbox mbox, int minId, int maxId, boolean dumpster) throws ServiceException {
-        String query = "SELECT id, mod_content, 0, size, locator " +
-                        "FROM " + DbMailItem.getMailItemTableName(mbox, dumpster) +
-                        " WHERE " + DbMailItem.IN_THIS_MAILBOX_AND +
-                        " id BETWEEN " + minId + " AND " + maxId +
-                        " AND blob_digest IS NOT NULL";
-        return getExternalBlobInfo(conn, mbox, query);
-    }
 
-    public static Collection<BlobInfo> getExternalRevisionBlobInfo(DbConnection conn, Mailbox mbox, int minId, int maxId) throws ServiceException {
-        return getExternalRevisionBlobInfo(conn, mbox, minId, maxId, false);
-    }
 
-    public static Collection<BlobInfo> getExternalRevisionDumpsterBlobInfo(DbConnection conn, Mailbox mbox, int minId, int maxId) throws ServiceException {
-        return getExternalRevisionBlobInfo(conn, mbox, minId, maxId, true);
-    }
 
-    private static Collection<BlobInfo> getExternalRevisionBlobInfo(DbConnection conn, Mailbox mbox, int minId, int maxId, boolean dumpster) throws ServiceException {
-        String query = "SELECT item_id, mod_content, version, size, locator " +
-                        "FROM " + DbMailItem.getRevisionTableName(mbox, dumpster) +
-                        " WHERE " + DbMailItem.IN_THIS_MAILBOX_AND +
-                        " item_id BETWEEN " + minId + " AND " + maxId +
-                        " AND blob_digest IS NOT NULL";
-        return getExternalBlobInfo(conn, mbox, query);
-    }
 
-    private static Collection<BlobInfo> getExternalBlobInfo(DbConnection conn, Mailbox mbox, String query)
-    throws ServiceException {
-        PreparedStatement stmt = null;
-        ResultSet rs = null;
-        List<BlobInfo> blobs = new ArrayList<>();
-
-        try {
-            stmt = conn.prepareStatement(query);
-            if (!DebugConfig.disableMailboxGroups) {
-                stmt.setInt(1, mbox.getId());
-            }
-            Db.getInstance().enableStreaming(stmt);
-            rs = stmt.executeQuery();
-            while (rs.next()) {
-                BlobInfo info = new BlobInfo();
-                info.itemId = rs.getInt(1);
-                info.modContent = rs.getInt(2);
-                info.version = rs.getInt(3);
-                info.dbSize = rs.getLong(4);
-                info.path = rs.getString(5);
-                info.external = true;
-                blobs.add(info);
-            }
-        } catch (SQLException e) {
-            throw ServiceException.FAILURE("getting items with blobs for mailbox " + mbox.getId(), e);
-        } finally {
-            DbPool.closeResults(rs);
-            DbPool.quietCloseStatement(stmt);
-        }
-
-        return blobs;
-    }
 
 
 
@@ -172,9 +109,7 @@ public class DbBlobConsistency {
             try {
                 String sql = "SELECT MAX(id) " +
                     "FROM " + DbMailItem.getMailItemTableName(mbox, fromDumpster);
-                if (!DebugConfig.disableMailboxGroups) {
-                    sql += " WHERE mailbox_id = " + mbox.getId();
-                }
+                sql += " WHERE mailbox_id = " + mbox.getId();
                 stmt = conn.prepareStatement(sql);
                 rs = stmt.executeQuery();
                 rs.next();
@@ -227,7 +162,7 @@ public class DbBlobConsistency {
                 }
 
                 if (rev_itemIds.size() > 0) {
-                    sql.append(DbUtil.whereIn(Db.getInstance().concat(idColName, "'-'", "version"), rev_itemIds.size()));
+                    sql.append(DbUtil.whereIn("CONCAT(" + idColName + ", '-', version)", rev_itemIds.size()));
                 }
             }
 
@@ -275,9 +210,6 @@ public class DbBlobConsistency {
         }
         PreparedStatement stmt = null;
 
-        if (!(Db.getInstance() instanceof MySQL)) {
-            throw ServiceException.INVALID_REQUEST("export is only supported for MySQL", null);
-        }
         ZimbraLog.sqltrace.info("Exporting %d items in table %s to %s.", idRevs.size(), tableName, path);
 
         try {
@@ -299,7 +231,7 @@ public class DbBlobConsistency {
                     sql.append(" OR ");
                 }
                 if (rev_itemIds.size() > 0) {
-                    sql.append(DbUtil.whereIn(Db.getInstance().concat(idColName, "'-'", "version"), rev_itemIds.size()));
+                    sql.append(DbUtil.whereIn("CONCAT(" + idColName + ", '-', version)", rev_itemIds.size()));
                 }
             }
             sql.append(" INTO OUTFILE ?");
@@ -372,7 +304,7 @@ public class DbBlobConsistency {
                 sql.append("DELETE FROM ").append(
                         DbMailItem.getRevisionTableName(mbox, true)).append(" WHERE ").append(
                                 DbMailItem.IN_THIS_MAILBOX_AND).append(DbUtil.whereIn(
-                                        Db.getInstance().concat("item_id", "'-'", "version"), rev_itemIds.size()));
+                    "CONCAT(item_id, '-', version)", rev_itemIds.size()));
 
                 revDumpstmt = conn.prepareStatement(sql.toString());
                 int pos = 1;

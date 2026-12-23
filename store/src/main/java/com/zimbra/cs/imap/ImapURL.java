@@ -7,7 +7,6 @@ package com.zimbra.cs.imap;
 
 import com.zextras.mailbox.metric.Metrics;
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 
@@ -18,6 +17,7 @@ import javax.mail.internet.MimeMessage;
 import com.zimbra.common.account.Key.AccountBy;
 import com.zimbra.common.mailbox.ItemIdentifier;
 import com.zimbra.common.mailbox.MailboxStore;
+import com.zimbra.common.mailbox.MailItemType;
 import com.zimbra.common.mailbox.ZimbraMailItem;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.InputStreamWithSize;
@@ -92,11 +92,7 @@ final class ImapURL {
         }
     }
 
-    String getURL() {
-        return mURL;
-    }
-
-    private void parse(String tag, ImapCredentials creds, String url) throws ImapParseException {
+	private void parse(String tag, ImapCredentials creds, String url) throws ImapParseException {
         String lcurl = url.toLowerCase();
         int pos = 0;
         // check to see if it's an absolute URL or a relative one...
@@ -219,9 +215,9 @@ final class ImapURL {
                     throw new ImapUrlException(tag, mURL, "no such message");
                 }
                 MailboxStore i4Mailbox = i4folder.getMailbox();
-                ZimbraMailItem item = i4Mailbox.getItemById(octxt,
+                ZimbraMailItem item = i4folder.getImapMailboxStore().getItemStore().getItemById(octxt,
                         ItemIdentifier.fromAccountIdAndItemId(i4Mailbox.getAccountId(), i4msg.msgId),
-                        i4msg.getMailItemType());
+                        MailItemType.MESSAGE);
                 content = ImapMessage.getContent(item);
             }
             // if not, have to fetch by IMAP UID if we're local or handle off-server URLs

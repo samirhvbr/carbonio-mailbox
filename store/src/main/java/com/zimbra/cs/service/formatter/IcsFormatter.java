@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.service.formatter;
 
+import com.zimbra.cs.mailbox.Appointment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -26,10 +27,9 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.FileBufferedWriter;
 import com.zimbra.common.util.HttpUtil;
 import com.zimbra.common.util.HttpUtil.Browser;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.Instance;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.IcsImportParseHandler;
 import com.zimbra.cs.mailbox.calendar.IcsImportParseHandler.ImportInviteVisitor;
@@ -38,6 +38,7 @@ import com.zimbra.cs.mime.Mime;
 import com.zimbra.cs.service.UserServletContext;
 import com.zimbra.cs.service.UserServletException;
 import com.zimbra.cs.service.formatter.FormatterFactory.FormatType;
+import com.zimbra.cs.mailbox.Appointment.Instance;
 
 public class IcsFormatter extends Formatter {
 
@@ -59,7 +60,7 @@ public class IcsFormatter extends Formatter {
     @Override
     public void formatCallback(UserServletContext context) throws IOException, ServiceException {
         Iterator<? extends MailItem> iterator = null;
-        List<CalendarItem> calItems = new ArrayList<>();
+        List<Appointment> calItems = new ArrayList<>();
         //ZimbraLog.mailbox.info("start = "+new Date(context.getStartTime()));
         //ZimbraLog.mailbox.info("end = "+new Date(context.getEndTime()));
         try {
@@ -71,8 +72,8 @@ public class IcsFormatter extends Formatter {
             // this is lame
             while (iterator.hasNext()) {
                 MailItem item = iterator.next();
-                if (item instanceof CalendarItem) {
-                    CalendarItem calItem = (CalendarItem) item;
+                if (item instanceof Appointment) {
+                    Appointment calItem = (Appointment) item;
                     if (hasTimeRange) {
                         Collection<Instance> instances = calItem.expandInstances(start, end, false);
                         if (!instances.isEmpty())
@@ -100,7 +101,7 @@ public class IcsFormatter extends Formatter {
             else
                 filename = filename.replaceAll("^\\W",""); // Trim off leading non-word characters (e.g. forward slash)
 
-            if (filename.toLowerCase().endsWith(".ics") == false)
+            if (!filename.toLowerCase().endsWith(".ics"))
                 filename = filename + ".ics";
             String cd = HttpUtil.createContentDisposition(context.req, Part.ATTACHMENT, filename);
             context.resp.addHeader("Content-Disposition", cd);
@@ -129,7 +130,7 @@ public class IcsFormatter extends Formatter {
         try {
             if (htmlFormat)
                 fileBufferedWriter.write("<html><body><pre>");
-            context.targetMailbox.writeICalendarForCalendarItems(
+            new MailboxCalendar(context.targetMailbox).writeICalendarForCalendarItems(
                     fileBufferedWriter, octxt, calItems,
                     (context.target instanceof Folder) ? (Folder)context.target : null,
                     useOutlookCompatMode, true, needAppleICalHacks, true, htmlFormat, includeInlineAttaches(context));

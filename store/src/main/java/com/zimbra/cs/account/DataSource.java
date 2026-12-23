@@ -14,6 +14,7 @@ import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.datasource.DataSourceManager;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailclient.imap.Flags;
 import com.zimbra.soap.admin.type.DataSourceType;
 import com.zimbra.soap.type.DataSource.ConnectionType;
@@ -65,7 +66,7 @@ public class DataSource extends AccountProperty {
       String id,
       Map<String, Object> attrs,
       Provisioning prov) {
-    super(acct, name, id, attrs, null, prov);
+    super(acct, name, id, attrs, prov);
     mType = type;
 
     initKnownService();
@@ -129,11 +130,7 @@ public class DataSource extends AccountProperty {
     return ConnectionType.cleartext;
   }
 
-  public boolean isSslEnabled() {
-    return getConnectionType() == ConnectionType.ssl;
-  }
-
-  public int getFolderId() {
+	public int getFolderId() {
     return getIntAttr(Provisioning.A_zimbraDataSourceFolderId, -1);
   }
 
@@ -333,11 +330,7 @@ public class DataSource extends AccountProperty {
 
   boolean isRequestScopeDebugTraceOn = false;
 
-  public synchronized void setRequestScopeDebugTraceOn(boolean b) {
-    isRequestScopeDebugTraceOn = b;
-  }
-
-  public boolean isImportOnly() {
+	public boolean isImportOnly() {
     return getBooleanAttr(Provisioning.A_zimbraDataSourceImportOnly, false);
   }
 
@@ -395,11 +388,7 @@ public class DataSource extends AccountProperty {
     return false;
   }
 
-  public boolean isSyncEnabled(String localPath) {
-    return true;
-  }
-
-  // Overridden in OfflineDataSource
+	// Overridden in OfflineDataSource
   public boolean isSaveToSent() {
     return true;
   }
@@ -498,13 +487,7 @@ public class DataSource extends AccountProperty {
     return DataSourceManager.getInstance().isSyncCapable(this, folder);
   }
 
-  public boolean isSyncNeeded() throws ServiceException {
-    return false;
-  }
-
-  public void mailboxDeleted() {}
-
-  public Mailbox getMailbox() throws ServiceException {
+	public Mailbox getMailbox() throws ServiceException {
     return DataSourceManager.getInstance().getMailbox(this);
   }
 
@@ -544,7 +527,7 @@ public class DataSource extends AccountProperty {
   }
 
   public long getUsage() throws ServiceException {
-    return getMailbox().getDataSourceUsage(this);
+    return new MailboxMail(getMailbox()).getDataSourceUsage(this);
   }
 
   public long getQuota(Account acct) throws ServiceException {

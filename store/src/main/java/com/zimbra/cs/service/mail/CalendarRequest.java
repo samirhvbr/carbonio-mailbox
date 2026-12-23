@@ -26,12 +26,13 @@ import com.zimbra.common.zmime.ZSharedFileInputStream;
 import com.zimbra.cs.account.AccessManager;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.Provisioning;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailSender;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.AddInviteData;
+import com.zimbra.cs.mailbox.MailboxCalendar.AddInviteData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -220,32 +221,6 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       Mailbox mbox,
       CalSendData csd,
       Element response,
-      MailSendQueue sendQueue,
-      boolean updatePrevFolders)
-      throws ServiceException {
-    return sendCalendarMessage(
-        zsc,
-        octxt,
-        apptFolderId,
-        acct,
-        mbox,
-        csd,
-        response,
-        true,
-        true,
-        sendQueue,
-        updatePrevFolders);
-  }
-
-  protected static Element sendCalendarMessage(
-      ZimbraSoapContext zsc,
-      OperationContext octxt,
-      int apptFolderId,
-      Account acct,
-      Mailbox mbox,
-      CalSendData csd,
-      Element response,
-      boolean updateOwnAppointment,
       boolean forceSend,
       MailSendQueue sendQueue)
       throws ServiceException {
@@ -257,7 +232,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
         mbox,
         csd,
         response,
-        updateOwnAppointment,
+        true,
         forceSend,
         sendQueue,
         false);
@@ -315,33 +290,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       MailSendQueue sendQueue)
       throws ServiceException {
     return sendCalendarMessageInternal(
-        zsc, octxt, apptFolderId, acct, mbox, csd, null, cancelOwnAppointment, true, sendQueue);
-  }
-
-  private static Element sendCalendarMessageInternal(
-      ZimbraSoapContext zsc,
-      OperationContext octxt,
-      int apptFolderId,
-      Account acct,
-      Mailbox mbox,
-      CalSendData csd,
-      Element response,
-      boolean updateOwnAppointment,
-      boolean forceSend,
-      MailSendQueue sendQueue)
-      throws ServiceException {
-    return sendCalendarMessageInternal(
-        zsc,
-        octxt,
-        apptFolderId,
-        acct,
-        mbox,
-        csd,
-        response,
-        updateOwnAppointment,
-        forceSend,
-        sendQueue,
-        false);
+        zsc, octxt, apptFolderId, acct, mbox, csd, null, cancelOwnAppointment, true, sendQueue, false);
   }
 
   /**
@@ -432,7 +381,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
     if (!csd.mInvite.isCancel() && !forceSend && willNotify) {
       try {
         MailUtil.validateRcptAddresses(
-            JMSession.getSmtpSession(mbox.getAccount()), csd.mMm.getAllRecipients());
+            JMSession.getSmtpSession(Provisioning.getInstance().getAccountByMailbox(mbox)), csd.mMm.getAllRecipients());
       } catch (MessagingException mex) {
         if (mex instanceof SendFailedException) {
           SendFailedException sfex = (SendFailedException) mex;
@@ -484,7 +433,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       // send email,
       // because email send will delete uploaded attachments as a side-effect.
       if (updateOwnAppointment) {
-        aid = mbox.addInvite(octxt, csd.mInvite, apptFolderId, pm, updatePrevFolders);
+        aid = new MailboxCalendar(mbox).addInvite(octxt, csd.mInvite, apptFolderId, pm, updatePrevFolders);
       }
 
       // Next, notify any attendees.
@@ -541,7 +490,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       ZimbraSoapContext zsc, Account acct, Mailbox mbox, MimeMessage mm)
       throws ServiceException, MessagingException {
     if (acct.isSmtpRestrictEnvelopeFrom()) {
-      return mbox.getAccount().getName();
+      return Provisioning.getInstance().getAccountByMailbox(mbox).getName();
     }
     InternetAddress from = (InternetAddress) ArrayUtil.getFirstElement(mm.getFrom());
     InternetAddress sender = (InternetAddress) mm.getSender();
@@ -563,7 +512,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       boolean wantHtml,
       boolean neuter)
       throws ServiceException {
-    CalendarItem calItem = mbox.getCalendarItemById(octxt, aid.calItemId);
+    Appointment calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, aid.calItemId);
     Invite inv = calItem.getInvite(aid.invId, aid.compNum);
     String recurIdZ = null;
     if (inv != null && inv.getRecurId() != null) recurIdZ = inv.getRecurId().getDtZ();
@@ -573,34 +522,6 @@ public abstract class CalendarRequest extends MailDocumentHandler {
         echoElem, ifmt, octxt, calItem, recurIdZ, iid, null, maxSize, wantHtml, neuter, null, false,
         false);
     return echoElem;
-  }
-
-  protected static void sendOrganizerChangeMessage(
-      ZimbraSoapContext zsc,
-      OperationContext octxt,
-      CalendarItem calItem,
-      Account acct,
-      Mailbox mbox,
-      MailSendQueue sendQueue) {
-    try {
-      Account authAccount = getAuthenticatedAccount(zsc);
-      Invite[] invites = calItem.getInvites();
-      for (Invite inv : invites) {
-        List<Address> rcpts = CalendarMailSender.toListFromAttendees(inv.getAttendees());
-        if (!rcpts.isEmpty()) {
-          CalSendData csd = new CalSendData();
-          csd.mInvite = inv;
-          csd.mOrigId = new ItemId(mbox, inv.getMailItemId());
-          csd.mMm =
-              CalendarMailSender.createOrganizerChangeMessage(
-                  acct, authAccount, zsc.isUsingAdminPrivileges(), calItem, csd.mInvite, rcpts);
-          sendCalendarMessageInternal(
-              zsc, octxt, calItem.getFolderId(), acct, mbox, csd, null, false, true, sendQueue);
-        }
-      }
-    } catch (ServiceException e) {
-      ZimbraLog.calendar.warn("Ignoring error while sending organizer change message", e);
-    }
   }
 
   private static String getAttendeesAddressList(List<ZAttendee> list) {
@@ -637,7 +558,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       OperationContext octxt,
       Account acct,
       Mailbox mbox,
-      CalendarItem calItem,
+      Appointment calItem,
       boolean notifyAllAttendees,
       List<ZAttendee> addedAttendees,
       boolean ignorePastExceptions,
@@ -659,7 +580,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
     try {
       // Refresh the cal item so we see the latest blob, whose path may have been changed
       // earlier in the current request.
-      calItem = mbox.getCalendarItemById(octxt, calItem.getId());
+      calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, calItem.getId());
 
       List<Invite> invites = new ArrayList<>(Arrays.asList(calItem.getInvites()));
 
@@ -741,7 +662,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
   protected static void addRemoveAttendeesInExceptions(
       OperationContext octxt,
       Mailbox mbox,
-      CalendarItem calItem,
+      Appointment calItem,
       List<ZAttendee> toAdd,
       List<ZAttendee> toRemove,
       boolean ignorePastExceptions)
@@ -750,7 +671,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
     try {
       // Refresh the cal item so we see the latest blob, whose path may have been changed
       // earlier in the current request.
-      calItem = mbox.getCalendarItemById(octxt, calItem.getId());
+      calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, calItem.getId());
 
       long now = octxt != null ? octxt.getTimestamp() : System.currentTimeMillis();
       boolean first = true;
@@ -801,11 +722,11 @@ public abstract class CalendarRequest extends MailDocumentHandler {
           // Save the modified invite, using the existing MimeMessage for the exception.
           MimeMessage mmInv = calItem.getSubpartMessage(modify.getMailItemId());
           ParsedMessage pm = mmInv != null ? new ParsedMessage(mmInv, false) : null;
-          mbox.addInvite(octxt, modify, calItem.getFolderId(), pm, true, false, first);
+          new MailboxCalendar(mbox).addInvite(octxt, modify, calItem.getFolderId(), pm, true, false, first);
           first = false;
 
           // Refresh calItem after update in mbox.addInvite.
-          calItem = mbox.getCalendarItemById(octxt, calItem.getId());
+          calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, calItem.getId());
         }
       }
     } finally {
@@ -818,7 +739,7 @@ public abstract class CalendarRequest extends MailDocumentHandler {
       OperationContext octxt,
       Account acct,
       Mailbox mbox,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite invToCancel,
       List<ZAttendee> removedAttendees,
       MailSendQueue sendQueue)

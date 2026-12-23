@@ -5,6 +5,8 @@
 
 package com.zimbra.cs.mailbox;
 
+import com.zextras.mailbox.mail.TombstoneRepository;
+import com.zimbra.cs.db.DbTombstone;
 import com.google.common.base.Joiner;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Splitter;
@@ -23,7 +25,6 @@ import com.zimbra.common.util.ByteUtil;
 import com.zimbra.common.util.EmailUtil;
 import com.zimbra.common.util.Pair;
 import com.zimbra.common.util.StringUtil;
-import com.zimbra.common.util.SystemUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.GuestAccount;
@@ -37,7 +38,6 @@ import com.zimbra.cs.mailbox.MailItem.CustomMetadata.CustomMetadataList;
 import com.zimbra.cs.mailbox.util.TypedIdList;
 import com.zimbra.cs.session.PendingModifications;
 import com.zimbra.cs.session.PendingModifications.Change;
-import com.zimbra.cs.session.Session;
 import com.zimbra.cs.store.MailboxBlob;
 import com.zimbra.cs.store.StagedBlob;
 import com.zimbra.cs.store.StoreManager;
@@ -57,12 +57,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * @since Aug 12, 2004
  */
-public abstract class MailItem
-    implements Comparable<MailItem>, ScheduledTaskResult, ZimbraMailItem {
+public abstract sealed class MailItem
+    implements Comparable<MailItem>, ScheduledTaskResult, ZimbraMailItem
+    permits Appointment, Contact, Conversation, Folder, Message, Tag {
+
+  private static final TombstoneRepository TOMBSTONE_REPOSITORY = new DbTombstone();
 
   public enum Type {
     UNKNOWN(-1, MailItemType.UNKNOWN),
@@ -89,8 +94,6 @@ public abstract class MailItem
      * Mailbox}.
      */
     MOUNTPOINT(13, MailItemType.MOUNTPOINT),
-    /** Item is a {@link Chat} */
-    CHAT(16, MailItemType.CHAT),
     CALENDAR_GROUP(17, MailItemType.CALENDAR_GROUP);
 
     private static final Map<Byte, Type> BYTE2TYPE;
@@ -394,7 +397,7 @@ public abstract class MailItem
       if (updateFolderMODSEQ
           && !isAcceptableType(Type.FOLDER, Type.of(type))
           && !isAcceptableType(Type.TAG, Type.of(type))) {
-        mbox.getFolderById(folderId).updateHighestMODSEQ();
+        new MailboxFolders(mbox).getFolderById(folderId).updateHighestMODSEQ();
       }
     }
 
@@ -636,9 +639,10 @@ public abstract class MailItem
       if (sentFolder == -1) {
         sentFolder = Mailbox.ID_FOLDER_SENT;
         try {
-          String sent = mailbox.getAccount().getAttr(Provisioning.A_zimbraPrefSentMailFolder, null);
+          String sent = Provisioning.getInstance().getAccountByMailbox(mailbox)
+              .getAttr(Provisioning.A_zimbraPrefSentMailFolder, null);
           if (sent != null) {
-            sentFolder = mailbox.getFolderByPath(null, sent).getId();
+            sentFolder = new MailboxFolders(mailbox).getFolderByPath(null, sent).getId();
           }
         } catch (ServiceException e) {
         }
@@ -762,7 +766,6 @@ public abstract class MailItem
   protected MailboxBlob mBlob;
   protected int mMetaVersion = 1;
   protected int mVersion = 1;
-  protected List<MailItem> mRevisions;
   protected Color mRGBColor; // 8 bits each for red, green, and blue.
   // if highest byte is zero it's old style
   // color map with 9 fixed colors.
@@ -840,7 +843,7 @@ public abstract class MailItem
 
   /** Returns the {@link Account} this item's Mailbox belongs to. */
   public Account getAccount() throws ServiceException {
-    return mMailbox.getAccount();
+    return Provisioning.getInstance().getAccountByMailbox(mMailbox);
   }
 
   /**
@@ -922,7 +925,7 @@ public abstract class MailItem
    */
   public String getPath() throws ServiceException {
     Folder folder =
-        !inDumpster() ? getFolder() : getMailbox().getFolderById(Mailbox.ID_FOLDER_TRASH);
+        !inDumpster() ? getFolder() : new MailboxFolders(getMailbox()).getFolderById(Mailbox.ID_FOLDER_TRASH);
     if (folder == null) return null;
 
     String path = folder.getPath(), name = getName();
@@ -1034,17 +1037,11 @@ public abstract class MailItem
   }
 
   /**
-   * Returns the item's total count against mailbox quota including all old revisions. For items
-   * that have a blob, this is the sum of the size in bytes of the raw blobs.
+   * Returns the item's total count against mailbox quota. For items that have a blob, this is the
+   * size in bytes of the raw blob.
    */
   public long getTotalSize() throws ServiceException {
-    long size = mData.size;
-    if (isTagged(Flag.FlagInfo.VERSIONED)) {
-      for (MailItem revision : loadRevisions()) {
-        size += revision.getSize();
-      }
-    }
-    return size;
+    return mData.size;
   }
 
   public String getSubject() {
@@ -1253,7 +1250,7 @@ public abstract class MailItem
     if (mData.folderId <= Mailbox.HIGHEST_SYSTEM_ID) {
       return (mData.folderId == Mailbox.ID_FOLDER_TRASH);
     }
-    Folder folder = mMailbox.getFolderById(null, getFolderId());
+    Folder folder = new MailboxFolders(mMailbox).getFolderById(null, getFolderId());
     return folder.inTrash();
   }
 
@@ -1358,7 +1355,7 @@ public abstract class MailItem
     }
     // check to see what access has been granted on the enclosing folder
     Folder folder =
-        !inDumpster() ? getFolder() : getMailbox().getFolderById(Mailbox.ID_FOLDER_TRASH);
+        !inDumpster() ? getFolder() : new MailboxFolders(getMailbox()).getFolderById(Mailbox.ID_FOLDER_TRASH);
     short granted = 0;
     // leaf nodes rely on the parent folder's ACL for iwda rights
     // even if the ACL is explicitly set on the item, so just
@@ -1501,9 +1498,7 @@ public abstract class MailItem
     public int compare(MailItem m1, MailItem m2) {
       long t1 = m1.getDate(), t2 = m2.getDate();
 
-      if (t1 < t2) return -1;
-      else if (t1 == t2) return 0;
-      else return 1;
+			return Long.compare(t1, t2);
     }
   }
 
@@ -1512,9 +1507,7 @@ public abstract class MailItem
     public int compare(MailItem m1, MailItem m2) {
       long t1 = m1.getDate(), t2 = m2.getDate();
 
-      if (t1 < t2) return 1;
-      else if (t1 == t2) return 0;
-      else return -1;
+			return Long.compare(t2, t1);
     }
   }
 
@@ -1523,9 +1516,7 @@ public abstract class MailItem
     public int compare(MailItem m1, MailItem m2) {
       long t1 = m1.getSize(), t2 = m2.getSize();
 
-      if (t1 < t2) return -1;
-      else if (t1 == t2) return 0;
-      else return 1;
+			return Long.compare(t1, t2);
     }
   }
 
@@ -1534,9 +1525,7 @@ public abstract class MailItem
     public int compare(MailItem m1, MailItem m2) {
       long t1 = m1.getSize(), t2 = m2.getSize();
 
-      if (t1 < t2) return 1;
-      else if (t1 == t2) return 0;
-      else return -1;
+			return Long.compare(t2, t1);
     }
   }
 
@@ -1602,7 +1591,7 @@ public abstract class MailItem
         return compareNumeric(n1, n2);
       } else if (first != second) {
         return returnResult(first - second);
-      } else if (first == 0 && second == 0) {
+      } else if (first == 0) {
         return 0;
       }
 
@@ -1718,7 +1707,7 @@ public abstract class MailItem
    *     cached.
    */
   Folder getFolder() throws ServiceException {
-    return !inDumpster() ? mMailbox.getFolderById(mData.folderId) : null;
+    return !inDumpster() ? new MailboxFolders(mMailbox).getFolderById(mData.folderId) : null;
   }
 
   abstract boolean isTaggable();
@@ -1815,8 +1804,6 @@ public abstract class MailItem
         return new Appointment(mbox, data, skipCache);
       case MOUNTPOINT:
         return new Mountpoint(mbox, data, skipCache);
-      case CHAT:
-        return new Chat(mbox, data, skipCache);
       case VIRTUAL_CONVERSATION:
         return new VirtualConversation(mbox, data, skipCache);
       default:
@@ -1847,7 +1834,6 @@ public abstract class MailItem
       case VIRTUAL_CONVERSATION:
       case CONVERSATION:
         return MailServiceException.NO_SUCH_CONV(id);
-      case CHAT:
       case MESSAGE:
         return MailServiceException.NO_SUCH_MSG(id);
       case CONTACT:
@@ -1904,9 +1890,6 @@ public abstract class MailItem
       return true;
     } else if (desired == Type.CONVERSATION && actual == Type.VIRTUAL_CONVERSATION) {
       return true;
-    } else if (desired == Type.MESSAGE && actual == Type.CHAT) {
-      return true;
-      // failure: found something, but it's not the type you were looking for
     } else {
       return false;
     }
@@ -2109,7 +2092,10 @@ public abstract class MailItem
   }
 
   MailboxBlob setContent(StagedBlob staged, Object content) throws ServiceException, IOException {
-    addRevision(false);
+    if (mData.modMetadata != mMailbox.getOperationChangeID()) {
+      mVersion++;
+      metadataChanged(true);
+    }
 
     // update the item's relevant attributes
     markItemModified(Change.CONTENT | Change.DATE | Change.IMAP_UID | Change.SIZE);
@@ -2119,22 +2105,14 @@ public abstract class MailItem
       if (!canAccess(ACL.RIGHT_WRITE)) {
         throw ServiceException.PERM_DENIED("you do not have the necessary permissions on the item");
       }
-      boolean delete = true;
-      // don't delete blob if last revision uses it
-      if (isTagged(Flag.FlagInfo.VERSIONED)) {
-        List<MailItem> revisions = loadRevisions();
-        if (!revisions.isEmpty()) {
-          MailItem lastRev = revisions.get(revisions.size() - 1);
-          if (lastRev.getSavedSequence() == getSavedSequence()) {
-            delete = false;
-          }
-        }
-      }
-      if (delete) {
-        markBlobForDeletion();
-      }
+      markBlobForDeletion();
     }
 
+    return writeContent(staged, content);
+  }
+
+  MailboxBlob writeContent(StagedBlob staged, Object content)
+      throws ServiceException, IOException {
     // remove the content from the cache
     MessageCache.purge(this);
 
@@ -2155,9 +2133,7 @@ public abstract class MailItem
     MailboxBlob mblob = null;
     if (staged != null) {
       StoreManager sm = StoreManager.getInstance();
-      // under windows, a rename will fail if the incoming file is open
-      if (SystemUtil.ON_WINDOWS) mblob = sm.link(staged, mMailbox, mId, getSavedSequence());
-      else mblob = sm.renameTo(staged, mMailbox, mId, getSavedSequence());
+      mblob = sm.renameTo(staged, mMailbox, mId, getSavedSequence());
       mMailbox.markOtherItemDirty(mblob);
     }
     mBlob = null;
@@ -2167,159 +2143,6 @@ public abstract class MailItem
     reanalyze(content, size);
 
     return mblob;
-  }
-
-  @SuppressWarnings("unused")
-  int getMaxRevisions() throws ServiceException {
-    return 1;
-  }
-
-  public List<MailItem> loadRevisions() throws ServiceException {
-    if (mRevisions == null) {
-      mRevisions = new ArrayList<>();
-
-      if (isTagged(Flag.FlagInfo.VERSIONED)) {
-        for (UnderlyingData data : DbMailItem.getRevisionInfo(this, inDumpster()))
-          mRevisions.add(constructItem(mMailbox, data));
-      }
-    }
-
-    return mRevisions;
-  }
-
-  void addRevision(boolean persist) throws ServiceException {
-    addRevision(persist, true);
-  }
-
-  void addRevision(boolean persist, boolean updateFolderMODSEQ) throws ServiceException {
-    // don't take two revisions for the same data
-    if (mData.modMetadata == mMailbox.getOperationChangeID()) return;
-
-    Folder folder = getFolder();
-    int maxNumRevisions = getMaxRevisions();
-
-    // record the current version as a revision
-    if (maxNumRevisions != 1) {
-      loadRevisions();
-
-      // Don't take two revisions for the same data.
-      if (!mRevisions.isEmpty()) {
-        MailItem lastRev = mRevisions.get(mRevisions.size() - 1);
-        if (lastRev.mData.modContent == mData.modContent
-            && lastRev.mData.modMetadata == mData.modMetadata) return;
-
-        int maxVer = 0;
-        for (MailItem rev : mRevisions) maxVer = Math.max(maxVer, rev.getVersion());
-
-        if (mVersion <= maxVer) {
-          ZimbraLog.mailop.info(
-              "Item's current version is not greater than highest revision; "
-                  + "adjusting to "
-                  + (maxVer + 1)
-                  + " (was "
-                  + mVersion
-                  + ")");
-          mVersion = maxVer + 1;
-        }
-      }
-
-      UnderlyingData data = mData.clone();
-      data.metadata = encodeMetadata().toString();
-      data.setFlag(Flag.FlagInfo.UNCACHED);
-      mRevisions.add(constructItem(mMailbox, data));
-
-      mMailbox.updateSize(mData.size, isQuotaCheckRequired());
-      folder.updateSize(0, 0, mData.size);
-
-      ZimbraLog.mailop.debug("saving revision %d for %s", mVersion, getMailopContext(this));
-
-      DbMailItem.snapshotRevision(this, mVersion);
-      if (!isTagged(Flag.FlagInfo.VERSIONED)) {
-        tagChanged(mMailbox.getFlagById(Flag.ID_VERSIONED), true);
-      }
-    }
-
-    // now that we've made a copy of the item, we can increment the version number
-    mVersion++;
-
-    // Purge revisions and their blobs beyond revision count limit.
-    if (maxNumRevisions > 0 && isTagged(Flag.FlagInfo.VERSIONED)) {
-      List<MailItem> revisions = loadRevisions();
-      int numRevsToPurge = revisions.size() - (maxNumRevisions - 1); // -1 for main item
-      if (numRevsToPurge > 0) {
-        List<MailItem> toPurge = new ArrayList<>();
-        int numPurged = 0;
-        for (Iterator<MailItem> it = revisions.iterator();
-            it.hasNext() && numPurged < numRevsToPurge;
-            numPurged++) {
-          MailItem revision = it.next();
-          toPurge.add(revision);
-          it.remove();
-        }
-
-        // The following logic depends on version, mod_metadata and mod_content each being
-        // monotonically increasing in the revisions list. (f(n) <= f(n+1))
-
-        // Filter out blobs that are still in use; mark the rest for deletion.
-        int oldestRemainingSavedSequence =
-            revisions.isEmpty() ? mData.modContent : revisions.get(0).getSavedSequence();
-        for (MailItem revision : toPurge) {
-          if (revision.getSavedSequence() < oldestRemainingSavedSequence) {
-            mMailbox.updateSize(-revision.getSize());
-            folder.updateSize(0, 0, -revision.getSize());
-            revision.markBlobForDeletion();
-          }
-        }
-        // Purge revisions from db.
-        int highestPurgedVer = toPurge.get(toPurge.size() - 1).getVersion();
-        DbMailItem.purgeRevisions(this, highestPurgedVer, true);
-      }
-      if (revisions.isEmpty()) {
-        tagChanged(mMailbox.getFlagById(Flag.ID_VERSIONED), false);
-      }
-    }
-
-    metadataChanged(updateFolderMODSEQ);
-    if (persist) {
-      saveData(new DbMailItem(mMailbox));
-    }
-  }
-
-  // do *not* make this public, as it'd skirt Mailbox-level synchronization and caching
-  MailItem getRevision(int version) throws ServiceException {
-    if (version == mVersion) {
-      return this;
-    }
-    if (version <= 0 || version > mVersion || !isTagged(Flag.FlagInfo.VERSIONED)) {
-      return null;
-    }
-    for (MailItem revision : loadRevisions()) {
-      if (revision.mVersion == version) return revision;
-    }
-    return null;
-  }
-
-  void purgeRevision(int version, boolean includeOlderRevisions) throws ServiceException {
-    if (!canAccess(ACL.RIGHT_WRITE))
-      throw ServiceException.PERM_DENIED("you do not have the necessary permissions on the item");
-    PendingDelete info = new PendingDelete();
-    for (MailItem revision : loadRevisions()) {
-      if (revision.getVersion() == version
-          || (includeOlderRevisions && revision.getVersion() <= version)) {
-        try {
-          info.blobs.add(revision.getBlob());
-          info.blobDigests.add(revision.getDigest());
-          info.size += revision.getSize();
-        } catch (Exception e) {
-          ZimbraLog.mailbox.error(
-              "missing blob for id: " + revision.getId() + ", revision: " + revision.getVersion());
-        }
-      }
-    }
-    DbMailItem.purgeRevisions(this, version, includeOlderRevisions);
-    getMailbox().markOtherItemDirty(info);
-    getMailbox().updateSize(-info.size);
-    mRevisions = null;
   }
 
   /**
@@ -2333,9 +2156,6 @@ public abstract class MailItem
   void reanalyze(Object data, long newSize) throws ServiceException {
     throw ServiceException.FAILURE("reanalysis of " + getType() + "s not supported", null);
   }
-
-  @SuppressWarnings("unused")
-  void detach() throws ServiceException {}
 
   /**
    * Updates the item's unread state. Persists the change to the database and cache, and also
@@ -2447,14 +2267,14 @@ public abstract class MailItem
     }
   }
 
-  final void alterSystemFlag(Flag flag, boolean newValue) throws ServiceException {
+  final void alterSystemFlag(Flag flag) throws ServiceException {
     if (flag == null) {
       throw ServiceException.FAILURE("no tag supplied when trying to tag item " + mId, null);
     } else if ((flag.toBitmask() & Flag.FLAGS_SYSTEM) == 0) {
       throw ServiceException.FAILURE("requested to alter a non-system tag", null);
-    } else if (newValue && !flag.canTag(this)) {
+    } else if (!flag.canTag(this)) {
       throw MailServiceException.CANNOT_TAG(flag, this);
-    } else if (newValue == isTagged(flag)) {
+    } else if (isTagged(flag)) {
       return;
     }
 
@@ -2462,14 +2282,14 @@ public abstract class MailItem
     MailItem parent = getParent();
 
     // change our cached tags
-    tagChanged(flag, newValue);
+    tagChanged(flag, true);
 
     // alter our tags in the DB
-    DbTag.alterTag(flag, Arrays.asList(getId()), newValue);
+    DbTag.alterTag(flag, Arrays.asList(getId()), true);
 
     // tell our parent about the tag change (note: must happen after DbMailItem.alterTag)
     if (parent != null) {
-      parent.inheritedTagChanged(flag, newValue);
+      parent.inheritedTagChanged(flag, true);
     }
   }
 
@@ -2481,6 +2301,24 @@ public abstract class MailItem
    * @param add <tt>true</tt> if the item was tagged, <tt>false</tt> if the item was untagged.
    */
   protected void tagChanged(Tag tag, boolean add) throws ServiceException {
+    if (add) {
+      addTag(tag);
+    } else {
+      removeTag(tag);
+    }
+  }
+
+  protected void addTag(Tag tag) throws ServiceException {
+    updateTag(tag, flag -> mData.setFlag(flag), Set::add);
+  }
+
+  protected void removeTag(Tag tag) throws ServiceException {
+    updateTag(tag, flag -> mData.unsetFlag(flag), Set::remove);
+  }
+
+  private void updateTag(
+      Tag tag, Consumer<Flag> flagUpdate, BiConsumer<Set<String>, String> tagNamesUpdate)
+      throws ServiceException {
     boolean isFlag = tag instanceof Flag;
     markItemModified(isFlag ? Change.FLAGS : Change.TAGS);
     // changing a system flag is not a syncable event
@@ -2489,19 +2327,11 @@ public abstract class MailItem
     }
 
     if (isFlag) {
-      if (add) {
-        mData.setFlag((Flag) tag);
-      } else {
-        mData.unsetFlag((Flag) tag);
-      }
+      flagUpdate.accept((Flag) tag);
     } else {
       Set<String> tags = Sets.newLinkedHashSet();
       Collections.addAll(tags, mData.getTags());
-      if (add) {
-        tags.add(tag.getName());
-      } else {
-        tags.remove(tag.getName());
-      }
+      tagNamesUpdate.accept(tags, tag.getName());
       mData.setTags(tags.isEmpty() ? null : new Tag.NormalizedTags(tags));
     }
   }
@@ -2543,7 +2373,7 @@ public abstract class MailItem
     String[] tags = mData.getTags();
     for (String name : tags) {
       try {
-        mMailbox.getTagByName(name).updateUnread(delta, deletedDelta);
+        new MailboxTags(mMailbox).getTagByName(name).updateUnread(delta, deletedDelta);
       } catch (MailServiceException.NoSuchItemException nsie) {
         ZimbraLog.mailbox.warn("item %d has nonexistent tag %s", mId, name);
       }
@@ -2566,7 +2396,7 @@ public abstract class MailItem
     String[] tags = mData.getTags();
     for (String name : tags) {
       try {
-        mMailbox.getTagByName(name).updateSize(countDelta, deletedDelta);
+        new MailboxTags(mMailbox).getTagByName(name).updateSize(countDelta, deletedDelta);
       } catch (MailServiceException.NoSuchItemException nsie) {
         ZimbraLog.mailbox.warn("item %d has nonexistent tag %s", mId, name);
       }
@@ -2617,13 +2447,13 @@ public abstract class MailItem
 
       for (String tagName : removed) {
         try {
-          alterTag(mMailbox.getTagByName(tagName), false);
+          alterTag(new MailboxTags(mMailbox).getTagByName(tagName), false);
         } catch (MailServiceException.NoSuchItemException nsie) {
         }
       }
       for (String tagName : added) {
         try {
-          alterTag(mMailbox.getTagByName(tagName), true);
+          alterTag(new MailboxTags(mMailbox).getTagByName(tagName), true);
         } catch (MailServiceException.NoSuchItemException nsie) {
         }
       }
@@ -2679,7 +2509,7 @@ public abstract class MailItem
     parent = detach ? null : parent;
 
     if (shareIndex && !isTagged(Flag.FlagInfo.COPIED)) {
-      alterSystemFlag(mMailbox.getFlagById(Flag.ID_COPIED), true);
+      alterSystemFlag(new MailboxTags(mMailbox).getFlagById(Flag.ID_COPIED));
       if (ZimbraLog.mailop.isDebugEnabled()) {
         ZimbraLog.mailop.debug("setting copied flag for %s", getMailopContext(this));
       }
@@ -2722,27 +2552,6 @@ public abstract class MailItem
     if (!StringUtil.isNullOrEmpty(prevFolders)) {
       data.setPrevFolders(prevFolders);
     }
-    if (this instanceof CalendarItem)
-      DbMailItem.copyCalendarItem((CalendarItem) this, copyId, inDumpster);
-
-    // older revisions
-    // Copy revisions only when recovering from dumpster.  When copying from one non-dumpster folder
-    // to another,
-    // it is never desirable to copy old revisions. (bug 55070)
-    if (inDumpster) {
-      for (MailItem revision : loadRevisions()) {
-        MailboxBlob srcRevBlob = revision.getBlob();
-        String revLocator = null;
-        if (srcRevBlob != null) {
-          MailboxBlob copyRevBlob =
-              sm.copy(srcRevBlob, mMailbox, copyId, revision.getSavedSequence());
-          mMailbox.markOtherItemDirty(copyRevBlob);
-          revLocator = copyRevBlob.getLocator();
-        }
-        DbMailItem.copyRevision(revision, copyId, revLocator, inDumpster);
-      }
-    }
-
     MailItem copy = constructItem(mMailbox, data);
     copy.finishCreation(parent);
 
@@ -2832,9 +2641,9 @@ public abstract class MailItem
     copy.finishCreation(null);
 
     if (shareIndex && !isTagged(Flag.FlagInfo.COPIED)) {
-      Flag copiedFlag = mMailbox.getFlagById(Flag.ID_COPIED);
-      tagChanged(copiedFlag, true);
-      copy.tagChanged(copiedFlag, true);
+      Flag copiedFlag = new MailboxTags(mMailbox).getFlagById(Flag.ID_COPIED);
+      addTag(copiedFlag);
+      copy.addTag(copiedFlag);
       if (parent != null) parent.inheritedTagChanged(copiedFlag, true);
     }
 
@@ -2898,32 +2707,6 @@ public abstract class MailItem
       throw MailServiceException.INVALID_NAME(name);
     }
     return trimmed;
-  }
-
-  public static String normalizeItemName(String name) {
-    try {
-      return validateItemName(name);
-    } catch (ServiceException e) {
-      String normalized = StringUtil.stripControlCharacters(name);
-      if (normalized == null) {
-        normalized = "";
-      }
-      if (normalized.length() > MailItem.MAX_NAME_LENGTH) {
-        normalized = normalized.substring(0, MailItem.MAX_NAME_LENGTH);
-      }
-      if (normalized.matches(INVALID_NAME_PATTERN)) {
-        normalized = normalized.replaceAll(INVALID_NAME_CHARACTERS, "");
-      }
-      normalized = StringUtil.trimTrailingSpaces(normalized);
-      if (RESERVED_NAMES.contains(normalized)) {
-        normalized = "";
-      }
-
-      if (normalized.trim().equals("")) {
-        normalized = "item" + System.currentTimeMillis();
-      }
-      return normalized;
-    }
   }
 
   /**
@@ -2997,7 +2780,7 @@ public abstract class MailItem
       }
 
       try {
-        MailItem conflict = mMailbox.getItemByPath(null, name, target.getId());
+        MailItem conflict = new MailboxItems(mMailbox).getItemByPath(null, name, target.getId());
         if (conflict != null && conflict != this) {
           throw MailServiceException.ALREADY_EXISTS(name);
         }
@@ -3047,6 +2830,14 @@ public abstract class MailItem
    * @return whether anything was actually moved
    */
   boolean move(Folder target) throws ServiceException {
+    if (!beginMove(target)) {
+      return false;
+    }
+    finishMove(target);
+    return true;
+  }
+
+  boolean beginMove(Folder target) throws ServiceException {
     if (mData.folderId == target.getId()) {
       return false;
     }
@@ -3084,10 +2875,10 @@ public abstract class MailItem
       oldFolder.updateUnread(-mData.unreadCount, isDeleted ? -mData.unreadCount : 0);
       target.updateUnread(mData.unreadCount, isDeleted ? mData.unreadCount : 0);
     }
-    // moving a message (etc.) to Spam removes it from its conversation
-    if (!inSpam() && target.inSpam()) {
-      detach();
-    }
+    return true;
+  }
+
+  void finishMove(Folder target) throws ServiceException {
     // item moved out of spam, so update the index id (will be written to DB in
     // DbMailItem.setFolder());
     if (inSpam() && !target.inSpam() && getIndexStatus() == IndexStatus.DONE) {
@@ -3096,8 +2887,7 @@ public abstract class MailItem
 
     ZimbraLog.mailop.info("moving " + getMailopContext(this) + " to " + getMailopContext(target));
     DbMailItem.setFolder(this, target);
-    folderChanged(target, 0);
-    return true;
+    folderChanged(target);
   }
 
   /**
@@ -3105,16 +2895,15 @@ public abstract class MailItem
    * {@link Folder}. Does <u>not</u> persist those changes to the database.
    *
    * @param newFolder The folder the item is being moved to.
-   * @param imapId The new IMAP ID for the item after the operation.
    * @throws ServiceException if we're not in a transaction
    */
-  void folderChanged(Folder newFolder, int imapId) throws ServiceException {
+  void folderChanged(Folder newFolder) throws ServiceException {
     if (mData.folderId == newFolder.getId()) {
       return;
     }
     markItemModified(Change.FOLDER);
     mData.folderId = newFolder.getId();
-    mData.imapId = mMailbox.isTrackingImap() ? imapId : mData.imapId;
+    mData.imapId = mMailbox.isTrackingImap() ? 0 : mData.imapId;
     metadataChanged();
   }
 
@@ -3338,18 +3127,18 @@ public abstract class MailItem
         for (Map.Entry<Integer, DbMailItem.LocationCount> entry : info.folderCounts.entrySet()) {
           int folderID = entry.getKey();
           DbMailItem.LocationCount lcount = entry.getValue();
-          mbox.getFolderById(folderID).updateSize(-lcount.count, -lcount.deleted, -lcount.size);
+          new MailboxFolders(mbox).getFolderById(folderID).updateSize(-lcount.count, -lcount.deleted, -lcount.size);
         }
         for (Map.Entry<String, DbMailItem.LocationCount> entry : info.tagCounts.entrySet()) {
           String tag = entry.getKey();
           DbMailItem.LocationCount lcount = entry.getValue();
-          mbox.getTagByName(tag).updateSize(-lcount.count, -lcount.deleted);
+          new MailboxTags(mbox).getTagByName(tag).updateSize(-lcount.count, -lcount.deleted);
         }
 
         // we're doing an old-item expunge or the like rather than a single delete/empty op
         info.cascadeIds =
             DbMailItem.markDeletionTargets(
-                mbox, info.itemIds.getIds(EnumSet.of(Type.MESSAGE, Type.CHAT)), info.modifiedIds);
+                mbox, info.itemIds.getIds(EnumSet.of(Type.MESSAGE)), info.modifiedIds);
         if (info.cascadeIds != null) {
           info.modifiedIds.removeAll(info.cascadeIds);
         }
@@ -3382,7 +3171,7 @@ public abstract class MailItem
             idSet.clear();
           }
         }
-        if (idSet.size() > 0) {
+        if (!idSet.isEmpty()) {
           // Less than 200 items or remainder.
           ZimbraLog.mailop.info("Deleting %sS: %s.", type.name(), StringUtil.join(",", idSet));
         }
@@ -3408,8 +3197,8 @@ public abstract class MailItem
         mbox.purge(Type.CONVERSATION);
         // if there are SOAP listeners, instantiate all modified conversations for notification
         // purposes
-        if (mbox.hasListeners(Session.Type.SOAP)) {
-          for (MailItem conv : mbox.getItemById(info.modifiedIds, Type.CONVERSATION)) {
+        if (mbox.hasSoapListeners()) {
+          for (MailItem conv : new MailboxMail(mbox).getConversationsById(info.modifiedIds)) {
             ((Conversation) conv).getSenderList();
           }
         }
@@ -3442,7 +3231,7 @@ public abstract class MailItem
 
     // write a deletion record for later sync
     if (writeTombstones && mbox.isTrackingSync() && !info.itemIds.isEmpty() && !fromDumpster) {
-      DbMailItem.writeTombstones(mbox, info.itemIds);
+      TOMBSTONE_REPOSITORY.writeTombstones(mbox, info.itemIds);
     }
 
     // don't actually delete the blobs or index entries here; wait until after the commit
@@ -3485,7 +3274,7 @@ public abstract class MailItem
     info.itemIds.add(getType(), id, getFolderId(), mData.uuid);
 
     if (!inDumpster()) {
-      if (mData.unreadCount != 0 && mMailbox.getFlagById(Flag.ID_UNREAD).canTag(this)) {
+      if (mData.unreadCount != 0 && new MailboxTags(mMailbox).getFlagById(Flag.ID_UNREAD).canTag(this)) {
         info.unreadIds.add(id);
       }
       boolean isDeleted = isTagged(Flag.FlagInfo.DELETED);
@@ -3500,10 +3289,7 @@ public abstract class MailItem
     //   1) deleting a regular item and dumpster is not in use, OR
     //   2) permantently deleting an item from dumpster
     // In other words, skip the blob/index deletes when soft-deleting item to dumpster.
-    if (!getMailbox().dumpsterEnabled()
-        || inDumpster()
-        || mData.folderId == Mailbox.ID_FOLDER_DRAFTS
-        || (inSpam() && !getMailbox().useDumpsterForSpam())) {
+    if (deletesContentImmediately()) {
       if (getIndexStatus() != IndexStatus.NO) {
         int indexId = getIndexStatus() == IndexStatus.DONE ? mData.indexId : mData.id;
         if (isTagged(Flag.FlagInfo.COPIED)) {
@@ -3513,20 +3299,27 @@ public abstract class MailItem
         }
       }
 
-      List<MailItem> items = new ArrayList<>(3);
-      items.add(this);
-      items.addAll(loadRevisions());
-      for (MailItem revision : items) {
-        try {
-          info.blobs.add(revision.getBlob());
-        } catch (Exception e) {
-          ZimbraLog.mailbox.error(
-              "missing blob for id: " + mId + ", change: " + revision.getSavedSequence());
-        }
-      }
+      addBlobForDeletion(info, this);
+    } else {
+	    inSpam();
     }
 
-    return info;
+		return info;
+  }
+
+  boolean deletesContentImmediately() {
+    return !getMailbox().dumpsterEnabled()
+        || inDumpster()
+        || mData.folderId == Mailbox.ID_FOLDER_DRAFTS;
+  }
+
+  void addBlobForDeletion(PendingDelete info, MailItem item) {
+    try {
+      info.blobs.add(item.getBlob());
+    } catch (Exception e) {
+      ZimbraLog.mailbox.error(
+          "missing blob for id: " + mId + ", change: " + item.getSavedSequence());
+    }
   }
 
   private static final int UNREAD_ITEM_BATCH_SIZE = 500;
@@ -3547,12 +3340,12 @@ public abstract class MailItem
     }
 
     for (Map.Entry<Integer, DbMailItem.LocationCount> entry : info.folderCounts.entrySet()) {
-      Folder folder = mMailbox.getFolderById(entry.getKey());
+      Folder folder = new MailboxFolders(mMailbox).getFolderById(entry.getKey());
       DbMailItem.LocationCount lcount = entry.getValue();
       folder.updateSize(-lcount.count, -lcount.deleted, -lcount.size);
     }
     for (Map.Entry<String, DbMailItem.LocationCount> entry : info.tagCounts.entrySet()) {
-      Tag tag = mMailbox.getTagByName(entry.getKey());
+      Tag tag = new MailboxTags(mMailbox).getTagByName(entry.getKey());
       DbMailItem.LocationCount lcount = entry.getValue();
       tag.updateSize(-lcount.count, -lcount.deleted);
     }
@@ -3662,7 +3455,7 @@ public abstract class MailItem
     if (acl != null) {
       rights = acl.isEmpty() ? null : acl;
       if (!isTagged(Flag.FlagInfo.NO_INHERIT)) {
-        alterTag(mMailbox.getFlagById(Flag.ID_NO_INHERIT), true);
+        alterTag(new MailboxTags(mMailbox).getFlagById(Flag.ID_NO_INHERIT), true);
       }
     }
   }
@@ -3709,18 +3502,13 @@ public abstract class MailItem
     data.update(this, metadata);
   }
 
-  void markMetadataChanged() throws ServiceException {
-    saveData(new DbMailItem(mMailbox));
-  }
-
   /**
    * Locks this MailItem with exclusive write lock. When a MailItem is locked, only the user who
    * locked the item can move the item or change the content.
    *
-   * @param authuser
    * @throws ServiceException
    */
-  void lock(Account authuser) throws ServiceException {
+  void lock() throws ServiceException {
     throw MailServiceException.CANNOT_LOCK(mId);
   }
 
@@ -3728,10 +3516,9 @@ public abstract class MailItem
    * Unlocks this MailItem. The user who previously locked the item, or anyone who has admin
    * privilige to this MailItem can perform unlock operation.
    *
-   * @param authuser
    * @throws ServiceException
    */
-  void unlock(Account authuser) throws ServiceException {
+  void unlock() throws ServiceException {
     throw MailServiceException.CANNOT_UNLOCK(mId);
   }
 
@@ -3902,7 +3689,7 @@ public abstract class MailItem
       throw ServiceException.PERM_DENIED("cannot grant access to the owner of the item");
     }
     // if there's an ACL on the item, the item does not inherit from its parent
-    alterTag(mMailbox.getFlagById(Flag.ID_NO_INHERIT), true);
+    alterTag(new MailboxTags(mMailbox).getFlagById(Flag.ID_NO_INHERIT), true);
 
     markItemModified(Change.ACL);
     long intShareLifetime = getMaxAllowedInternalShareLifetime(account);
@@ -3973,7 +3760,7 @@ public abstract class MailItem
       return;
     }
     // if there's an ACL on the item, the item does not inherit from its parent
-    alterTag(mMailbox.getFlagById(Flag.ID_NO_INHERIT), true);
+    alterTag(new MailboxTags(mMailbox).getFlagById(Flag.ID_NO_INHERIT), true);
 
     markItemModified(Change.ACL);
     rights.revokeAccess(zimbraId);
@@ -4008,7 +3795,7 @@ public abstract class MailItem
       throw ServiceException.PERM_DENIED("you do not have admin rights to item " + getPath());
     }
     // if we're setting an ACL on the folder, the folder does not inherit from its parent
-    alterTag(mMailbox.getFlagById(Flag.ID_NO_INHERIT), true);
+    alterTag(new MailboxTags(mMailbox).getFlagById(Flag.ID_NO_INHERIT), true);
 
     markItemModified(Change.ACL);
     if (acl != null && acl.isEmpty()) {

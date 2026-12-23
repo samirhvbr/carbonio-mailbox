@@ -10,10 +10,11 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.index.SortBy;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
+import com.zimbra.cs.mailbox.CalendarFolders;
 import com.zimbra.cs.mailbox.Folder;
-import com.zimbra.cs.mailbox.MailItem.Type;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.calendar.Invite;
 import com.zimbra.cs.mailclient.smtp.SmtpConfig;
@@ -46,7 +47,7 @@ class ForwardAppointmentAPITest extends SoapTestSuite {
 
 	private static Folder getFirstCalendar(Account user) throws ServiceException {
     final Mailbox mailbox = mailboxManager.getMailboxByAccount(user);
-    final List<Folder> calendarFolders = mailbox.getCalendarFolders(null, SortBy.DATE_DESC);
+    final List<Folder> calendarFolders = new CalendarFolders(mailbox).getCalendarFolders(null, SortBy.DATE_DESC);
     return calendarFolders.get(0);
   }
 
@@ -85,8 +86,8 @@ class ForwardAppointmentAPITest extends SoapTestSuite {
 		assertTrue(ics1.contains("ATTENDEE;CN=userb@test.com;ROLE=REQ-PARTICIPANT:mailto:userb@test.com"));
 		assertTrue(ics1.contains("ATTENDEE;CN=userd@test.com;ROLE=REQ-PARTICIPANT:mailto:userd@test.com"));
 		greenMail.reset();
-		final List<CalendarItem> calendarItems = getCalendarAppointments(userB);
-		final CalendarItem userBAppointment = calendarItems.get(0);
+		final List<Appointment> calendarItems = getCalendarAppointments(userB);
+		final Appointment userBAppointment = calendarItems.get(0);
 		forwardAppointment(userB, String.valueOf(userBAppointment.getId()), userC.getName());
 
 		MimeMessage receivedMessage = greenMail.getReceivedMessages()[0];
@@ -107,8 +108,8 @@ class ForwardAppointmentAPITest extends SoapTestSuite {
 		greenMail.reset();
 
 		final Account userD = createAccount().create();
-		final List<CalendarItem> calendarItems = getCalendarAppointments(userB);
-		final CalendarItem userBAppointment = calendarItems.get(0);
+		final List<Appointment> calendarItems = getCalendarAppointments(userB);
+		final Appointment userBAppointment = calendarItems.get(0);
 
 		forwardAppointment(userB, String.valueOf(userBAppointment.getId()), userD.getName());
 
@@ -132,8 +133,8 @@ class ForwardAppointmentAPITest extends SoapTestSuite {
 		greenMail.reset();
 
 		final Account userD = createAccount().create();
-		final List<CalendarItem> calendarItems = getCalendarAppointments(userB);
-		final CalendarItem userBAppointment = calendarItems.get(0);
+		final List<Appointment> calendarItems = getCalendarAppointments(userB);
+		final Appointment userBAppointment = calendarItems.get(0);
 
 		forwardAppointment(userB, String.valueOf(userBAppointment.getId()), userD.getName());
 		final MimeMessage[] receivedMessages = greenMail.getReceivedMessages();
@@ -146,14 +147,14 @@ class ForwardAppointmentAPITest extends SoapTestSuite {
         "to additional recipients."));
 	}
 
-	private static List<CalendarItem> getCalendarAppointments(Account userB) throws ServiceException {
-		return mailboxManager.getMailboxByAccount(userB)
-				.getCalendarItems(null, Type.APPOINTMENT, getFirstCalendar(userB).getFolderId());
+	private static List<Appointment> getCalendarAppointments(Account userB) throws ServiceException {
+		return new MailboxCalendar(mailboxManager.getMailboxByAccount(userB))
+				.getCalendarItems(null, getFirstCalendar(userB).getFolderId());
 	}
 
-	private static CalendarItem getCalendarItemById(Account account,
+	private static Appointment getCalendarItemById(Account account,
 			CreateAppointmentResponse appointmentResponse) throws ServiceException {
-		return mailboxManager.getMailboxByAccount(account)
+		return new MailboxCalendar(mailboxManager.getMailboxByAccount(account))
 				.getCalendarItemById(null, Integer.parseInt(appointmentResponse.getCalItemId()));
 	}
 
@@ -163,7 +164,7 @@ class ForwardAppointmentAPITest extends SoapTestSuite {
 		final CreateAppointmentResponse appointmentResponse = createAppointment(organizer, invitation);
 		final Invite invite = getCalendarItemById(organizer, appointmentResponse).getInvite(0);
 		for(Account attendee: attendees) {
-			mailboxManager.getMailboxByAccount(attendee)
+			new MailboxCalendar(mailboxManager.getMailboxByAccount(attendee))
 					.addInvite(null, invite, getFirstCalendar(attendee).getFolderId());
 		}
 		return appointmentResponse;

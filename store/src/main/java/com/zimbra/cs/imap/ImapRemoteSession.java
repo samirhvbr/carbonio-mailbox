@@ -8,6 +8,7 @@ package com.zimbra.cs.imap;
 import java.util.TreeMap;
 
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxImap;
 import com.zimbra.common.mailbox.BaseItemInfo;
 import com.zimbra.common.mailbox.MailItemType;
 import com.zimbra.common.mailbox.MailboxStore;
@@ -54,11 +55,9 @@ public class ImapRemoteSession extends ImapListener {
 
     private void handleCreate(int changeId, BaseItemInfo item, AddedItems added) {
         try {
-            if (item != null && item.getIdInMailbox() > 0) {
-                if (item.getFolderIdInMailbox() == folderId.id &&
-                    (item.getMailItemType() == MailItemType.MESSAGE || item.getMailItemType() == MailItemType.CONTACT)) {
-                        mFolder.handleItemCreate(changeId, item, added);
-                }
+            if (item != null && item.getIdInMailbox() > 0 && item.getFolderIdInMailbox() == folderId.id
+                    && item.getMailItemType() == MailItemType.MESSAGE) {
+                mFolder.handleItemCreate(changeId, item, added);
             }
         } catch (ServiceException e) {
             ZimbraLog.imap.warn("Error retrieving ID of item or folder", e);
@@ -134,7 +133,7 @@ public class ImapRemoteSession extends ImapListener {
         try {
             ZMailbox mbox = (ZMailbox) mailbox;
             if (mbox != null && isWritable()) {
-                mbox.recordImapSession(folderId);
+                new ZMailboxImap(mbox).recordImapSession(folderId);
             }
         } catch(ServiceException e) {
             ZimbraLog.session.warn("exception recording unloaded session's RECENT limit %s", this, e);

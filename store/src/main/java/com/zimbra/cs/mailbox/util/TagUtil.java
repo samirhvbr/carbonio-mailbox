@@ -20,10 +20,11 @@ import com.google.common.collect.Sets;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.OperationContext;
+import org.apache.commons.lang3.ArrayUtils;
 
 public class TagUtil {
     private static final String[] NO_TAGS = new String[0];
@@ -37,7 +38,7 @@ public class TagUtil {
         List<String> tags = Lists.newArrayList();
         for (String tagId : Splitter.on(',').omitEmptyStrings().trimResults().split(tagIdString)) {
             try {
-                tags.add(mbox.getTagById(octxt, Integer.parseInt(tagId)).getName());
+                tags.add(new MailboxTags(mbox).getTagById(octxt, Integer.parseInt(tagId)).getName());
             } catch (NumberFormatException nfe) {
                 throw ServiceException.INVALID_REQUEST("invalid tag ID string: " + tagIdString, nfe);
             }
@@ -69,7 +70,7 @@ public class TagUtil {
         List<Integer> tagIds = new ArrayList<>(tags.length);
         for (String tag : tags) {
             try {
-                tagIds.add(mbox.getTagByName(null, tag).getId());
+                tagIds.add(new MailboxTags(mbox).getTagByName(null, tag).getId());
             } catch (ServiceException e) { }
         }
         if (tagIds.size() > 1) {
@@ -88,7 +89,7 @@ public class TagUtil {
         for (int i = 0; i <= 31; i++) {
             long mask = 1L << i;
             if ((tagBitmask & mask) != 0) {
-                tags.add(mbox.getTagById(octxt, 64 + i).getName());
+                tags.add(new MailboxTags(mbox).getTagById(octxt, 64 + i).getName());
             }
         }
         return tags.toArray(new String[0]);
@@ -96,7 +97,7 @@ public class TagUtil {
 
     @Deprecated
     public static String tagIdToName(Mailbox mbox, OperationContext octxt, int tagId) throws ServiceException {
-        return mbox.getTagById(octxt, tagId).getName();
+        return new MailboxTags(mbox).getTagById(octxt, tagId).getName();
     }
 
     public static String encodeTags(String... tags) {
@@ -155,13 +156,15 @@ public class TagUtil {
     public static boolean tagsMatch(String[] tags1, String[] tags2) {
         if (tags1 == tags2) {
             return true;
-        } else if (ArrayUtil.isEmpty(tags1)) {
-            return ArrayUtil.isEmpty(tags2);
-        } else if (ArrayUtil.isEmpty(tags2)) {
-            return false;
+        } else if (ArrayUtils.isEmpty(tags1)) {
+            return ArrayUtils.isEmpty(tags2);
         } else {
-            Set<String> s1 = Sets.newHashSet(tags1), s2 = Sets.newHashSet(tags2);
-            return s1.size() == s2.size() && !s1.retainAll(s2);
+            if (ArrayUtils.isEmpty(tags2)) {
+                return false;
+            } else {
+                Set<String> s1 = Sets.newHashSet(tags1), s2 = Sets.newHashSet(tags2);
+                return s1.size() == s2.size() && !s1.retainAll(s2);
+            }
         }
     }
 

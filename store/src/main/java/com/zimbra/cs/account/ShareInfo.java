@@ -32,8 +32,8 @@ import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.Mailbox.FolderNode;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.MailboxManager;
-import com.zimbra.cs.mailbox.MetadataList;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.acl.AclPushSerializer;
@@ -65,35 +65,11 @@ public class ShareInfo {
 
   protected ShareInfoData mData;
 
-  //
-  // Grants that are applicable to the entry the share info is for.
-  //
-  // It is a list(MetadataList) instead of a single object(Metadata) because the entry we are
-  // publishing share info for could belong to multiple groups, and each group can have different
-  // rights(e.g. r, w, a, ...) on the folder.  The effective folder rights is union of all grants.
-  // But when we publish share info we probably want to record where a right is from.   Ee keep
-  // a list of all grants that apply to the entry we are publishing share info for.   In the future
-  // when we support share info from cos/domain/all authed users, they will be added in the list
-  // too.
-  //
-  // e.g.
-  //    - group dl2 is a member of group dl1
-  //    - owner shares /Inbox to dl2 for rw rights
-  //    - owner shares /Inbox to dl1 for aid rights
-  //
-  //    If we are publishing share info on dl2, the mGrants will contain two shares for /Inbox
-  //
-  protected MetadataList mGrants;
-
-  public ShareInfo() {
+	public ShareInfo() {
     mData = new ShareInfoData();
   }
 
-  public boolean hasGrant() {
-    return (mGrants != null);
-  }
-
-  //    /**
+	//    /**
   //     * serialize this ShareInfo into String persisted in LDAP
   //     *
   //     * The format is:
@@ -204,14 +180,14 @@ public class ShareInfo {
       throws ServiceException {
 
     // use the easy one first
-    Set<Folder> folders = mbox.getVisibleFolders(octxt);
+    Set<Folder> folders = new MailboxFolders(mbox).getVisibleFolders(octxt);
 
     // if an admin  is doing this, it can see the entire mailbox of the owner,
     // and mbox.getVisibleFolders will return null
     // in this case get the entire folder tree
 
     if (folders == null) {
-      FolderNode root = mbox.getFolderTree(octxt, null, false);
+      FolderNode root = new MailboxFolders(mbox).getFolderTree(octxt, null, false);
       // flatten it
       folders = FolderUtil.flattenAndSortFolderTree(root);
     }
@@ -276,10 +252,10 @@ public class ShareInfo {
       try {
         // get the root node...
         int folderId = Mailbox.ID_FOLDER_USER_ROOT;
-        Folder folder = mbox.getFolderById(octxt, folderId);
+        Folder folder = new MailboxFolders(mbox).getFolderById(octxt, folderId);
 
         // for each subNode...
-        Set<Folder> visibleFolders = mbox.getVisibleFolders(octxt);
+        Set<Folder> visibleFolders = new MailboxFolders(mbox).getVisibleFolders(octxt);
         getLocalMountpoints(folder, visibleFolders, mountpoints);
       } finally {
         mbox.lock.release();

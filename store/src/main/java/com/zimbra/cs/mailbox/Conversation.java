@@ -5,6 +5,9 @@
 
 package com.zimbra.cs.mailbox;
 
+import com.zextras.mailbox.mail.ConversationRepository;
+import com.zimbra.cs.db.DbConversation;
+import com.zimbra.cs.account.Provisioning;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -24,12 +27,13 @@ import com.zimbra.cs.index.SortBy;
 import com.zimbra.cs.mailbox.MailItem.CustomMetadata.CustomMetadataList;
 import com.zimbra.cs.mime.ParsedMessage;
 import com.zimbra.cs.session.PendingModifications.Change;
-import com.zimbra.cs.session.Session;
 
 /**
  * @since Jun 13, 2004
  */
-public class Conversation extends MailItem {
+public sealed class Conversation extends MailItem permits VirtualConversation {
+
+  private static final ConversationRepository CONVERSATION_REPOSITORY = new DbConversation();
     private   String     mEncodedSenders;
     protected SenderList mSenderList;
 
@@ -190,7 +194,7 @@ public class Conversation extends MailItem {
         List<Message> msgs = new ArrayList<>(getMessageCount());
         List<UnderlyingData> listData = DbMailItem.getByParent(this, sort, limit, false);
         for (UnderlyingData data : listData) {
-            msgs.add(mMailbox.getMessage(data));
+            msgs.add(new MailboxMail(mMailbox).getMessage(data));
         }
         return msgs;
     }
@@ -271,7 +275,7 @@ public class Conversation extends MailItem {
         data.unreadCount = unread;
         data.setFlags(flags);
         data.setTags(new Tag.NormalizedTags(tags));
-        data.metadata = encodeMetadata(DEFAULT_COLOR_RGB, 1, 1, extended, new SenderList(msgs));
+        data.metadata = encodeMetadata(extended, new SenderList(msgs));
         data.contentChanged(mbox);
         new DbMailItem(mbox).create(data);
 
@@ -288,15 +292,14 @@ public class Conversation extends MailItem {
     }
 
     void open(String hash) throws ServiceException {
-        DbMailItem.openConversation(hash, this);
+        CONVERSATION_REPOSITORY.openConversation(getMailbox(), hash, getId());
     }
 
     void close(String hash) throws ServiceException {
-        DbMailItem.closeConversation(hash, this);
+        CONVERSATION_REPOSITORY.closeConversation(getMailbox(), hash, getId());
     }
 
-    @Override
-    void detach() throws ServiceException {
+    private void detach() throws ServiceException {
         close(Mailbox.getHash(getNormalizedSubject()));
     }
 
@@ -582,7 +585,7 @@ public class Conversation extends MailItem {
             }
             DbMailItem.setFolder(moved, target);
             for (Message msg : moved) {
-                msg.folderChanged(target, 0);
+                msg.folderChanged(target);
             }
 
             if (!indexUpdated.isEmpty()) {
@@ -639,7 +642,7 @@ public class Conversation extends MailItem {
         mData.date = mMailbox.getOperationTimestamp();
         contentChanged();
 
-        if (!mMailbox.hasListeners(Session.Type.SOAP)) {
+        if (!mMailbox.hasSoapListeners()) {
             instantiateSenderList();
             mData.size++;
             try {
@@ -676,7 +679,7 @@ public class Conversation extends MailItem {
 
         markItemModified(Change.SIZE | Change.SENDERS);
 
-        if (!mMailbox.hasListeners(Session.Type.SOAP)) {
+        if (!mMailbox.hasSoapListeners()) {
             // update unread counts
             if (child.isUnread()) {
                 markItemModified(Change.UNREAD);
@@ -722,8 +725,18 @@ public class Conversation extends MailItem {
             msg.mData.parentId = mId;
             MetadataCallback.duringConversationAdd(mExtendedData, msg);
         }
-        DbMailItem.reparentChildren(other, this);
-        DbMailItem.changeOpenTargets(other, getId());
+        if (other.getMailbox() != getMailbox()) {
+            throw MailServiceException.WRONG_MAILBOX();
+        }
+        Integer newConversationId = this instanceof VirtualConversation ? null : getId();
+        int otherOpenTargetId =
+            other instanceof VirtualConversation ? ((VirtualConversation) other).getMessageId() : other.getId();
+        if (other instanceof VirtualConversation) {
+            CONVERSATION_REPOSITORY.reparentMessage(getMailbox(), otherOpenTargetId, newConversationId);
+        } else {
+            CONVERSATION_REPOSITORY.reparentChildren(getMailbox(), otherOpenTargetId, newConversationId);
+        }
+        CONVERSATION_REPOSITORY.changeOpenTargets(getMailbox(), otherOpenTargetId, getId());
 
         recalculateMetadata();
 
@@ -838,8 +851,8 @@ public class Conversation extends MailItem {
         return encodeMetadata(meta, mRGBColor, mMetaVersion, mVersion, mExtendedData, encoded);
     }
 
-    static String encodeMetadata(Color color, int metaVersion, int version, CustomMetadataList extended, SenderList senders) {
-        return encodeMetadata(new Metadata(), color, metaVersion, version, extended, senders.toString()).toString();
+    static String encodeMetadata(CustomMetadataList extended, SenderList senders) {
+        return encodeMetadata(new Metadata(), MailItem.DEFAULT_COLOR_RGB, 1, 1, extended, senders.toString()).toString();
     }
 
     static Metadata encodeMetadata(Metadata meta, Color color, int metaVersion, int version, CustomMetadataList extended, String encodedSenders) {
@@ -854,7 +867,8 @@ public class Conversation extends MailItem {
      */
     @Override
     protected boolean isQuotaCheckRequired() throws ServiceException {
-        Account account = getMailbox().getAccount();
+        Mailbox mailbox = getMailbox();
+        Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
         return !account.isMailAllowReceiveButNotSendWhenOverQuota();
     }
 

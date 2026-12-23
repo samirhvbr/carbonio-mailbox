@@ -14,7 +14,6 @@ import com.zimbra.client.ZMailbox;
 import com.zimbra.client.event.ZEventHandler;
 import com.zimbra.common.account.Key;
 import com.zimbra.common.account.Key.AccountBy;
-import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.mailbox.MailboxStore;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.SoapTransport.NotificationFormat;
@@ -83,11 +82,7 @@ public class ImapCredentials implements java.io.Serializable {
         }
       };
 
-  public ImapCredentials(Account acct) throws ServiceException {
-    this(acct, EnabledHack.NONE);
-  }
-
-  protected ImapCredentials(Account acct, EnabledHack hack) throws ServiceException {
+	protected ImapCredentials(Account acct, EnabledHack hack) throws ServiceException {
     mAccountId = acct.getId();
     mUsername = acct.getName();
     mIsLocal = Provisioning.getInstance().onLocalServer(acct);
@@ -98,11 +93,7 @@ public class ImapCredentials implements java.io.Serializable {
     return mUsername;
   }
 
-  protected boolean isLocal() {
-    return mIsLocal;
-  }
-
-  protected boolean isHackEnabled(EnabledHack hack) {
+	protected boolean isHackEnabled(EnabledHack hack) {
     if (hack == null) {
       return (mEnabledHack == null);
     }
@@ -135,7 +126,7 @@ public class ImapCredentials implements java.io.Serializable {
     if (mStore != null) {
       return mStore;
     }
-    if (mIsLocal && !LC.imap_always_use_remote_store.booleanValue()) {
+    if (mIsLocal) {
       ZimbraLog.imap.debug("ImapCredentials returning local mailbox store for %s", mAccountId);
       return new LocalImapMailboxStore(
           MailboxManager.getInstance().getMailboxByAccountId(mAccountId));
@@ -215,7 +206,7 @@ public class ImapCredentials implements java.io.Serializable {
   }
 
   protected boolean isFolderHidden(ImapPath path) {
-    return mHiddenFolders == null ? false : mHiddenFolders.contains(path);
+    return mHiddenFolders != null && mHiddenFolders.contains(path);
   }
 
   @Override
@@ -245,7 +236,7 @@ public class ImapCredentials implements java.io.Serializable {
   }
 
   // ZCS-6695 Deserialization protection
-  private final void readObject(ObjectInputStream in) throws java.io.IOException {
+  private void readObject(ObjectInputStream in) throws java.io.IOException {
     throw new java.io.IOException("Cannot be deserialized");
   }
 }

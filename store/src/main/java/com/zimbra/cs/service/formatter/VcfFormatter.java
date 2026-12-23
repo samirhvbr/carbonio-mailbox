@@ -21,6 +21,7 @@ import com.zimbra.common.util.HttpUtil;
 import com.zimbra.cs.mailbox.Contact;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
+import com.zimbra.cs.mailbox.MailboxContact;
 import com.zimbra.cs.service.UserServletContext;
 import com.zimbra.cs.service.UserServletException;
 import com.zimbra.cs.service.formatter.FormatterFactory.FormatType;
@@ -87,7 +88,7 @@ public class VcfFormatter extends Formatter {
         byte[] body = context.getPostBody();
         List<VCard> cards = VCard.parseVCard(new String(body, context.getCharset()));
 
-        if (cards == null || cards.size() == 0 ||
+        if (cards.size() == 0 ||
                 (cards.size() == 1 && cards.get(0).fields.isEmpty())) {
             throw new UserServletException(HttpServletResponse.SC_BAD_REQUEST,
                     "no contact fields found in vcard");
@@ -96,7 +97,7 @@ public class VcfFormatter extends Formatter {
         for (VCard vcf : cards) {
             if (vcf.fields.isEmpty())
                 continue;
-            folder.getMailbox().createContact(context.opContext, vcf.asParsedContact(), folder.getId(), null);
+            new MailboxContact(folder.getMailbox()).createContact(context.opContext, vcf.asParsedContact(), folder.getId(), null);
         }
     }
 }

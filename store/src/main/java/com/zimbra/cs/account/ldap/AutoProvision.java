@@ -87,20 +87,12 @@ public abstract class AutoProvision {
         this.domain = domain;
     }
 
-    abstract Account handle() throws ServiceException;
-
-    protected Account createAccount(String acctZimbraName, ExternalEntry externalEntry,
+	protected Account createAccount(String acctZimbraName, ExternalEntry externalEntry,
             String password, AutoProvMode mode)
     throws ServiceException {
         ZAttributes externalAttrs = externalEntry.getAttrs();
 
         Map<String, Object> zimbraAttrs = mapAttrs(externalAttrs);
-
-        /*
-        // TODO: should we do this?
-        String zimbraPassword = RandomPassword.generate();
-        zimbraAttrs.put(Provisioning.A_zimbraPasswordMustChange, Provisioning.TRUE);
-        */
 
         // if password is provided, use it
         String zimbraPassword = null;
@@ -221,10 +213,8 @@ public abstract class AutoProvision {
             String className = domain.getAutoProvListenerClass();
             if (className != null) {
                 try {
-                    if (className != null) {
-                        listener = ExtensionUtil.findClass(className).
-                                asSubclass(AutoProvisionListener.class).newInstance();
-                    }
+                    listener = ExtensionUtil.findClass(className).
+                            asSubclass(AutoProvisionListener.class).newInstance();
                 } catch (ClassNotFoundException e) {
                     ZimbraLog.autoprov.warn(
                             "unable to find auto provision listener class " + className, e);
@@ -579,7 +569,7 @@ public abstract class AutoProvision {
      * entries are returned in DirectoryEntryVisitor interface.
      */
     static void searchAutoProvDirectory(LdapProv prov, Domain domain,
-            String filter, String name, String createTimestampLaterThan,
+            String filter, String name,
             String[] returnAttrs, int maxResults, final DirectoryEntryVisitor visitor)
     throws ServiceException {
 
@@ -591,7 +581,7 @@ public abstract class AutoProvision {
             }
         };
 
-        searchAutoProvDirectory(prov, domain, filter,  name,  createTimestampLaterThan,
+        searchAutoProvDirectory(prov, domain, filter,  name,  null,
                 returnAttrs,  maxResults,  ldapVisitor, false);
     }
 

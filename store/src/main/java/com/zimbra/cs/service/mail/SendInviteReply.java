@@ -26,12 +26,15 @@ import com.zimbra.cs.account.AuthToken;
 import com.zimbra.cs.account.CalendarResource;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.mailbox.ACL;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailSender;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.AddInviteData;
+import com.zimbra.cs.mailbox.MailboxCalendar.AddInviteData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
@@ -109,7 +112,7 @@ public class SendInviteReply extends CalendarRequest {
     Invite oldInv = null;
     int calItemId;
     int inviteMsgId;
-    CalendarItem calItem = null;
+    Appointment calItem = null;
     boolean wasInTrash = false;
     String stat = null;
 
@@ -126,7 +129,7 @@ public class SendInviteReply extends CalendarRequest {
     } else {
       // accepting the message: go find the calendar item and then the invite
       inviteMsgId = iid.getId();
-      Message msg = mbox.getMessageById(octxt, inviteMsgId);
+      Message msg = new MailboxMail(mbox).getMessageById(octxt, inviteMsgId);
       Message.CalendarItemInfo info = msg.getCalendarItemInfo(compNum);
       if (info == null)
         throw MailServiceException.NO_SUCH_CALITEM(iid.toString(), "Could not find calendar item");
@@ -147,7 +150,7 @@ public class SendInviteReply extends CalendarRequest {
               "The intended account " + intendedFor + " was not found", null);
         }
         // Special case: intended account = me.
-        if (intendedAcct.equals(mbox.getAccount())) intendedAcct = null;
+        if (intendedAcct.equals(Provisioning.getInstance().getAccountByMailbox(mbox))) intendedAcct = null;
         else intendedForMe = false;
       }
 
@@ -172,7 +175,7 @@ public class SendInviteReply extends CalendarRequest {
       } else {
         // Replying to a local appointment
         if (info.getInvite() != null) {
-          calItem = mbox.getCalendarItemByUid(octxt, info.getInvite().getUid());
+          calItem = new MailboxCalendar(mbox).getCalendarItemByUid(octxt, info.getInvite().getUid());
           wasInTrash = calItem != null && calItem.inTrash();
 
           if (calItem != null && !wasInTrash) {
@@ -205,7 +208,7 @@ public class SendInviteReply extends CalendarRequest {
               folder = calItem.getFolderId();
             }
             ParsedMessage pm = new ParsedMessage(msg.getMimeMessage(false), false);
-            AddInviteData aid = mbox.addInvite(octxt, inv, folder, pm, false, untrashing, true);
+            AddInviteData aid = new MailboxCalendar(mbox).addInvite(octxt, inv, folder, pm, false, untrashing, true);
             if (aid == null)
               throw ServiceException.FAILURE("Could not create/update calendar item", null);
             calItemId = aid.calItemId;
@@ -300,7 +303,7 @@ public class SendInviteReply extends CalendarRequest {
       // exception instance first.  Then reply to it.
       if (calItem != null && oldInv.isRecurrence() && exceptDt != null) {
         Invite localException = oldInv.makeInstanceInvite(exceptDt);
-        long now = octxt != null ? octxt.getTimestamp() : System.currentTimeMillis();
+        long now = octxt.getTimestamp();
         localException.setDtStamp(now);
 
         String partStat = verb.getXmlPartStat();
@@ -321,7 +324,7 @@ public class SendInviteReply extends CalendarRequest {
         } else {
           folder = calItem.getFolderId();
         }
-        mbox.addInvite(octxt, localException, folder, pm, true, untrashing, true);
+        new MailboxCalendar(mbox).addInvite(octxt, localException, folder, pm, true, untrashing, true);
 
         // Refetch the updated calendar item and set oldInv to refetched local exception instance.
         calItem = safeGetCalendarItemById(mbox, octxt, calItemId);
@@ -331,7 +334,8 @@ public class SendInviteReply extends CalendarRequest {
         oldInv = calItem.getInvite(new RecurId(exceptDt, RecurId.RANGE_NONE));
       }
 
-      ZAttendee att = oldInv.getMatchingAttendee(mbox.getAccount());
+      ZAttendee att = oldInv.getMatchingAttendee(
+          Provisioning.getInstance().getAccountByMailbox(mbox));
       if (att != null) {
         stat = att.getPartStat();
       }
@@ -453,8 +457,10 @@ public class SendInviteReply extends CalendarRequest {
                 mbox,
                 csd,
                 response,
+                true,
+                true,
                 sendQueue,
-                true /*set previous folder*/);
+                true);
           } else {
             sendCalendarMessage(zsc, octxt, apptFolderId, acct, mbox, csd, response, sendQueue);
           }
@@ -484,7 +490,7 @@ public class SendInviteReply extends CalendarRequest {
       }
 
       if (calItem != null)
-        mbox.modifyPartStat(
+        new MailboxCalendar(mbox).modifyPartStat(
             octxt,
             calItemId,
             recurId,
@@ -507,7 +513,7 @@ public class SendInviteReply extends CalendarRequest {
           // have rights on Inbox and Trash folders.
           octxt = new OperationContext(mbox);
         }
-        mbox.move(octxt, inviteMsgId, MailItem.Type.MESSAGE, Mailbox.ID_FOLDER_TRASH);
+        new MailboxItems(mbox).move(octxt, inviteMsgId, MailItem.Type.MESSAGE, Mailbox.ID_FOLDER_TRASH);
       } catch (MailServiceException.NoSuchItemException nsie) {
         ZimbraLog.calendar.debug("can't move nonexistent invite to Trash: " + inviteMsgId);
       }
@@ -560,9 +566,7 @@ public class SendInviteReply extends CalendarRequest {
     zoptions.setTargetAccount(targetAcct.getId());
     zoptions.setTargetAccountBy(Key.AccountBy.id);
     ZMailbox zmbx = ZMailbox.getMailbox(zoptions);
-    if (zmbx != null) {
-      zmbx.setName(targetAcct.getName()); /* need this when logging in using another user's auth */
-    }
+    zmbx.setName(targetAcct.getName()); /* need this when logging in using another user's auth */
     return zmbx;
   }
 
@@ -601,10 +605,10 @@ public class SendInviteReply extends CalendarRequest {
   }
 
   /** Note returns null if {@code calItemId} represents a remote calendar item */
-  private static CalendarItem safeGetCalendarItemById(
+  private static Appointment safeGetCalendarItemById(
       Mailbox mbox, OperationContext octxt, ItemId calItemId) throws ServiceException {
     try {
-      return mbox.getCalendarItemById(octxt, calItemId);
+      return new MailboxCalendar(mbox).getCalendarItemById(octxt, calItemId);
     } catch (MailServiceException e) {
       String code = e.getCode();
       if (MailServiceException.NO_SUCH_ITEM.equals(code)
@@ -615,10 +619,10 @@ public class SendInviteReply extends CalendarRequest {
     }
   }
 
-  private static CalendarItem safeGetCalendarItemById(
+  private static Appointment safeGetCalendarItemById(
       Mailbox mbox, OperationContext octxt, int calItemId) throws ServiceException {
     try {
-      return mbox.getCalendarItemById(octxt, calItemId);
+      return new MailboxCalendar(mbox).getCalendarItemById(octxt, calItemId);
     } catch (MailServiceException e) {
       String code = e.getCode();
       if (MailServiceException.NO_SUCH_ITEM.equals(code)

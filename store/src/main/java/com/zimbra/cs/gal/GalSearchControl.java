@@ -45,6 +45,7 @@ import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.MailboxManager;
+import com.zimbra.cs.mailbox.MailboxSync;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.util.TypedIdList;
 import com.zimbra.cs.service.AuthProvider;
@@ -313,11 +314,11 @@ public class GalSearchControl {
   }
 
   private void generateSearchQuery(Account galAcct) throws ServiceException {
-    String searchQuery = getSearchQuery(galAcct, true);
+    String searchQuery = getSearchQuery(galAcct);
     mParams.parseSearchParams(mParams.getRequest(), searchQuery);
   }
 
-  private String getSearchQuery(Account galAcct, boolean addInId) throws ServiceException {
+  private String getSearchQuery(Account galAcct) throws ServiceException {
     String query = mParams.getQuery();
     String searchByDn = mParams.getSearchEntryByDn();
     String galSearchQuery = mParams.getGalSearchQuery();
@@ -349,7 +350,7 @@ public class GalSearchControl {
 
     boolean first = true;
     boolean needClosing = false;
-    if (addInId && galAcct != null) {
+    if (galAcct != null) {
       GalMode galMode = mParams.getDomain().getGalMode();
       for (DataSource ds : galAcct.getAllDataSources()) {
         if (ds.getType() != DataSourceType.gal) continue;
@@ -574,7 +575,7 @@ public class GalSearchControl {
         && !callback.getResponse().getAttributeBool(MailConstants.A_QUERY_MORE)
         && changeId > 0) {
       try {
-        TypedIdList tIdList = mbox.getTombstones(changeId);
+        TypedIdList tIdList = new MailboxSync(mbox).getTombstones(changeId);
         deleted = tIdList.getAllIds();
         int deletedChangeId = tIdList.getMaxModSequence();
         ZimbraLog.gal.debug("deleted change id = %s", deletedChangeId);
@@ -627,13 +628,13 @@ public class GalSearchControl {
       throws ServiceException {
     ZimbraLog.gal.info("Using limit %d for gal account sync", limit);
     Pair<List<Integer>, TypedIdList> changed =
-        mbox.getModifiedItems(octxt, changeId, 0, MailItem.Type.CONTACT, folderIds, -1, limit);
+        new MailboxSync(mbox).getModifiedItems(octxt, changeId, 0, MailItem.Type.CONTACT, folderIds, -1, limit);
 
     if (getCount) {
       int remain = 0;
       if (limit != 0) {
         int total =
-            mbox.getModifiedItemsCount(octxt, changeId, 0, MailItem.Type.CONTACT, folderIds);
+            new MailboxSync(mbox).getModifiedItemsCount(octxt, changeId, 0, MailItem.Type.CONTACT, folderIds);
         remain = total > limit ? total - limit : 0;
         ZimbraLog.gal.debug("totalCount: %d", total);
       }
@@ -948,9 +949,5 @@ public class GalSearchControl {
         .append(BooleanUtils.toInteger(result.getHadMore()));
     buf.append("_").append(result.getToken());
     return buf.toString();
-  }
-
-  public String getGalQuery() throws ServiceException {
-    return getSearchQuery(null, false);
   }
 }

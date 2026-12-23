@@ -25,6 +25,8 @@ import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.AuthToken;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.mailbox.MailItem.Type;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.MailboxTest;
 import com.zimbra.cs.mailbox.MailboxTestUtil;
@@ -77,6 +79,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author zimbra
@@ -263,6 +267,23 @@ class UserServletTest extends MailboxTestSuite {
 		assertEquals(HttpStatus.SC_OK, response.getCode());
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"html", "freebusy"})
+	void shouldRejectFormatsOfTheRemovedWebClient(String format) throws Exception {
+		final ClassicHttpResponse response =
+				getUserServletRequest(server.getURI().toString() + "~/Calendar?auth=co&fmt=" + format);
+
+		assertEquals(HttpStatus.SC_NOT_IMPLEMENTED, response.getCode());
+	}
+
+	@Test
+	void shouldServeIcalendarFreeBusy() throws Exception {
+		final ClassicHttpResponse response =
+				getUserServletRequest(server.getURI().toString() + "~/Calendar?auth=co&fmt=ifb");
+
+		assertEquals(HttpStatus.SC_OK, response.getCode());
+	}
+
 	@Test
 	void shouldRejectFolderExportWhenExportFolderFeatureDisabled() throws Exception {
 		addMessageToTestAccountInbox();
@@ -294,7 +315,7 @@ class UserServletTest extends MailboxTestSuite {
 
 	private void addMessageToTestAccountInbox() throws Exception {
 		var testAccountMailbox = MailboxManager.getInstance().getMailboxByAccount(testAccount);
-		testAccountMailbox.addMessage(null,
+		new MailboxMail(testAccountMailbox).addMessage(null,
 				MailboxTestUtil.generateMessageWithAttachment("message to export"),
 				MailboxTest.STANDARD_DELIVERY_OPTIONS, null);
 	}
@@ -304,7 +325,7 @@ class UserServletTest extends MailboxTestSuite {
 		var testAccountMailbox = MailboxManager.getInstance().getMailboxByAccount(testAccount);
 
 		// add message
-		var textAttachmentMsgId = testAccountMailbox.addMessage(null,
+		var textAttachmentMsgId = new MailboxMail(testAccountMailbox).addMessage(null,
 				MailboxTestUtil.generateMessageWithAttachment("find text attachment"),
 				MailboxTest.STANDARD_DELIVERY_OPTIONS, null).getId();
 
@@ -313,7 +334,7 @@ class UserServletTest extends MailboxTestSuite {
 		assertEquals(HttpStatus.SC_OK, part1TextAttachmentHttpResponse.getCode());
 
 		// delete message
-		testAccountMailbox.delete(null, textAttachmentMsgId, Type.MESSAGE);
+		new MailboxItems(testAccountMailbox).delete(null, textAttachmentMsgId, Type.MESSAGE);
 		var httpResponse = getUserServletRequest(
 				server.getURI().toString() + "~/?auth=co&id=" + textAttachmentMsgId + "&part=1");
 
@@ -324,7 +345,7 @@ class UserServletTest extends MailboxTestSuite {
 	void should_return_attachment_when_asked() throws Exception {
 		var testAccountMailbox = MailboxManager.getInstance().getMailboxByAccount(testAccount);
 
-		var textAttachmentMsgId = testAccountMailbox.addMessage(null,
+		var textAttachmentMsgId = new MailboxMail(testAccountMailbox).addMessage(null,
 				MailboxTestUtil.generateMessageWithAttachment("find text attachment"),
 				MailboxTest.STANDARD_DELIVERY_OPTIONS, null).getId();
 
@@ -339,7 +360,7 @@ class UserServletTest extends MailboxTestSuite {
 	void should_return_attachment_with_asked_disposition_type_when_asked() throws Exception {
 		var testAccountMailbox = MailboxManager.getInstance().getMailboxByAccount(testAccount);
 
-		var textAttachmentMsgId = testAccountMailbox.addMessage(null,
+		var textAttachmentMsgId = new MailboxMail(testAccountMailbox).addMessage(null,
 				MailboxTestUtil.generateMessageWithAttachment("find text attachment"),
 				MailboxTest.STANDARD_DELIVERY_OPTIONS, null).getId();
 
@@ -367,7 +388,7 @@ class UserServletTest extends MailboxTestSuite {
 	void should_override_content_disposition_for_scriptable_attachment_types() throws Exception {
 		var testAccountMailbox = MailboxManager.getInstance().getMailboxByAccount(testAccount);
 
-		var xmlAttachmentMsgId = testAccountMailbox.addMessage(null,
+		var xmlAttachmentMsgId = new MailboxMail(testAccountMailbox).addMessage(null,
 				generateMimeMessageWithXmlAttachment(),
 				MailboxTest.STANDARD_DELIVERY_OPTIONS, null).getId();
 

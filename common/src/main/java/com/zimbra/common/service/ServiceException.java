@@ -43,7 +43,6 @@ public class ServiceException extends Exception {
   public static final String ALREADY_IN_PROGRESS = "service.ALREADY_IN_PROGRESS";
   public static final String NOT_IN_PROGRESS = "service.NOT_IN_PROGRESS";
   public static final String INTERRUPTED = "service.INTERRUPTED";
-  public static final String NO_SPELL_CHECK_URL = "service.NO_SPELL_CHECK_URL";
   public static final String SAX_READER_ERROR = "service.SAX_READER_ERROR";
   public static final String UNSUPPORTED = "service.UNSUPPORTED";
   public static final String FORBIDDEN = "service.FORBIDDEN";
@@ -73,10 +72,6 @@ public class ServiceException extends Exception {
   public static final String URL = "url";
   public static final String MAILBOX_ID = "mboxId";
   public static final String ACCOUNT_ID = "acctId";
-  public static final String TWO_FACTOR_AUTH_TOKEN = "twoFactorAuthToken";
-
-  public static final String PROXIED_FROM_ACCT =
-      "proxiedFromAcct"; // exception proxied from remote account
 
   // to ensure that exception id is unique across multiple servers.
   private static String ID_KEY = null;
@@ -474,13 +469,6 @@ public class ServiceException extends Exception {
         RECEIVERS_FAULT);
   }
 
-  public static ServiceException NO_SPELL_CHECK_URL(String str) {
-    return new ServiceException(
-        "Spell Checking Not Available " + str != null ? str : "",
-        NO_SPELL_CHECK_URL,
-        RECEIVERS_FAULT);
-  }
-
   public static ServiceException SAX_READER_ERROR(String str, Throwable cause) {
     return new ServiceException(
         "SAX Reader Error: " + (str != null ? str : ""), SAX_READER_ERROR, SENDERS_FAULT, cause);
@@ -509,13 +497,6 @@ public class ServiceException extends Exception {
 
   public static ServiceException GROUP_NAME_ALREADY_EXIST(String name) {
     return new ServiceException("operation denied: calendar group with name" + name + " already exists", GROUP_NAME_ALREADY_EXIST, SENDERS_FAULT);
-  }
-
-  public static ServiceException NETWORK_MODULES_NG_ENABLED(String str) {
-    return new ServiceException(
-        "ZimbraNetworkModulesNG: " + str + " is not enabled.",
-        ZIMBRA_NETWORK_MODULES_NG_ENABLED,
-        RECEIVERS_FAULT);
   }
 
   public static ServiceException INTERNAL_ERROR(Throwable cause) {

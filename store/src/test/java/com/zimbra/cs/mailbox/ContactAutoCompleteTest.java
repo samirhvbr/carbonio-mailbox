@@ -64,7 +64,7 @@ class ContactAutoCompleteTest extends MailboxTestSuite {
     final String lastName = "MyOtherPal";
     fields.put(ContactConstants.A_lastName, lastName);
     fields.put(ContactConstants.A_email, getRandomMail());
-    mbox.createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
+    new MailboxContact(mbox).createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
 
     ContactAutoComplete autocomplete = new ContactAutoComplete(account,
         new OperationContext(mbox));
@@ -80,9 +80,10 @@ class ContactAutoCompleteTest extends MailboxTestSuite {
     fields.put(ContactConstants.A_firstName, "First Second Third Forth");
     fields.put(ContactConstants.A_lastName, "Last");
     fields.put(ContactConstants.A_email, getRandomMail());
-    mbox.createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
+    new MailboxContact(mbox).createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
 
-    ContactAutoComplete autocomplete = new ContactAutoComplete(mbox.getAccount(),
+    ContactAutoComplete autocomplete = new ContactAutoComplete(
+        Provisioning.getInstance().getAccountByMailbox(mbox),
         new OperationContext(mbox));
     assertEquals(1, autocomplete.query("first second third forth", null, 100).entries.size());
   }
@@ -99,10 +100,11 @@ class ContactAutoCompleteTest extends MailboxTestSuite {
     fields.put(ContactConstants.A_firstName, "not and or");
     fields.put(ContactConstants.A_lastName, "subject: from:");
     fields.put(ContactConstants.A_email, getRandomMail());
-    mbox.createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
+    new MailboxContact(mbox).createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
 
     Thread.sleep(500);
-    ContactAutoComplete autocomplete = new ContactAutoComplete(mbox.getAccount(),
+    ContactAutoComplete autocomplete = new ContactAutoComplete(
+        Provisioning.getInstance().getAccountByMailbox(mbox),
         new OperationContext(mbox));
     assertEquals(1, autocomplete.query("not", null, 100).entries.size());
     assertEquals(1, autocomplete.query("not and", null, 100).entries.size());
@@ -119,10 +121,11 @@ class ContactAutoCompleteTest extends MailboxTestSuite {
     fields.put(ContactConstants.A_firstName, "Conf - Hillview");
     fields.put(ContactConstants.A_lastName, "test.server-vmware - dash");
     fields.put(ContactConstants.A_email, getRandomMail());
-    mbox.createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
+    new MailboxContact(mbox).createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
 
     Thread.sleep(500);
-    ContactAutoComplete autocomplete = new ContactAutoComplete(mbox.getAccount(),
+    ContactAutoComplete autocomplete = new ContactAutoComplete(
+        Provisioning.getInstance().getAccountByMailbox(mbox),
         new OperationContext(mbox));
     assertEquals(1, autocomplete.query("conf -", null, 100).entries.size());
     assertEquals(1, autocomplete.query("conf - h", null, 100).entries.size());
@@ -243,18 +246,19 @@ class ContactAutoCompleteTest extends MailboxTestSuite {
     fields.put(ContactConstants.A_lastName, "One");
     final String mail = getRandomMail();
     fields.put(ContactConstants.A_email, mail);
-    mbox.createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
+    new MailboxContact(mbox).createContact(null, new ParsedContact(fields), Mailbox.ID_FOLDER_CONTACTS, null);
 
     Map<String, Object> fields1 = new HashMap<>();
     fields1.put(ContactConstants.A_email, mail);
-    mbox.createContact(null, new ParsedContact(fields1), Mailbox.ID_FOLDER_CONTACTS, null);
+    new MailboxContact(mbox).createContact(null, new ParsedContact(fields1), Mailbox.ID_FOLDER_CONTACTS, null);
 
     ContactRankings.increment(mbox.getAccountId(),
         Collections.singleton(new InternetAddress(mail)));
     ContactRankings.increment(mbox.getAccountId(),
         Collections.singleton(new InternetAddress(mail)));
 
-    ContactAutoComplete autocomplete = new ContactAutoComplete(mbox.getAccount(),
+    ContactAutoComplete autocomplete = new ContactAutoComplete(
+        Provisioning.getInstance().getAccountByMailbox(mbox),
         new OperationContext(mbox));
     AutoCompleteResult result = autocomplete.query("Pal", null, 10);
     assertEquals(1, result.entries.size());
@@ -282,7 +286,8 @@ class ContactAutoCompleteTest extends MailboxTestSuite {
         Collections.singleton(new InternetAddress(mail)));
     ContactRankings.increment(mbox.getAccountId(),
         Collections.singleton(new InternetAddress(mail)));
-    ContactAutoComplete autocomplete = new ContactAutoComplete(mbox.getAccount(),
+    ContactAutoComplete autocomplete = new ContactAutoComplete(
+        Provisioning.getInstance().getAccountByMailbox(mbox),
         new OperationContext(mbox));
     assertEquals(0, autocomplete.query("noex", null, 10).entries.size());
   }

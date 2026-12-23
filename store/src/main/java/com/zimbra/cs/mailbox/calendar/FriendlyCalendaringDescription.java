@@ -5,6 +5,7 @@ package com.zimbra.cs.mailbox.calendar;
 //
 // SPDX-License-Identifier: GPL-2.0-only
 
+import com.zimbra.cs.mailbox.Appointment;
 import java.text.DateFormat;
 import java.util.Calendar;
 import java.util.Iterator;
@@ -21,8 +22,8 @@ import com.zimbra.common.util.Log;
 import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.calendar.Recurrence.IRecurrence;
 import com.zimbra.cs.mailbox.calendar.ZRecur.ZWeekDayNum;
@@ -113,10 +114,10 @@ public class FriendlyCalendaringDescription {
             // client.  Currently, this information is not stored in the Calendar.
             // Might be able to extract the information from messages in the Sent folder at
             // some point in the future?
-            CalendarItem calItem = mbox.getCalendarItemByUid(null, uid);
+            Appointment calItem = new MailboxCalendar(mbox).getCalendarItemByUid(null, uid);
             if (calItem != null) {
                 Invite [] calInvites = calItem.getInvites();
-                if ((calInvites != null) && (calInvites.length > 1))
+                if (calInvites.length > 1)
                     mDefinitelyModified = true; // At least 1 exception, so this is not a new item
             }
             L10nUtil.MsgKey hdrKey = null;

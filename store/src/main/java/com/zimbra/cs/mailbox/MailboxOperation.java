@@ -69,8 +69,6 @@ public enum MailboxOperation {
     FixCalendarItemTimeZone(60),
     RenameItem(61),
     RenameItemPath(62),
-    CreateChat(63),
-    SaveChat(64),
     PurgeImapDeleted(65),
     DismissCalendarItemAlarm(66),
     FixCalendarItemEndTime(67),
@@ -93,8 +91,6 @@ public enum MailboxOperation {
     CreateComment(84),
     CreateLink(85),
     SetRetentionPolicy(86),
-    Watch(87),       // Octopus item watch / follow
-    Unwatch(88),
     RefreshMountpoint(89),
     ExpireAccess(90),
     SetDisableActiveSync(91),

@@ -16,11 +16,13 @@ import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.mailbox.ACL;
 import com.zimbra.cs.mailbox.Appointment;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment.Instance;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.MailboxManager.FetchMode;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -109,7 +111,7 @@ public class CalSummaryCache {
   }
 
   public static CalendarItemData reloadCalendarItemOverRange(
-      CalendarItem calItem, long rangeStart, long rangeEnd) throws ServiceException {
+      Appointment calItem, long rangeStart, long rangeEnd) throws ServiceException {
     CalendarItemData calItemData = null;
     try {
       boolean rangeValid =
@@ -133,7 +135,7 @@ public class CalSummaryCache {
         defaultFba = ((Appointment) calItem).getEffectiveFreeBusyActual(defaultInvite, null);
 
       AlarmData alarm = null;
-      CalendarItem.AlarmData calItemAlarmData = calItem.getAlarmData();
+      Appointment.AlarmData calItemAlarmData = calItem.getAlarmData();
       long alarmTime = 0;
       long alarmInst = 0;
       if (calItemAlarmData != null) {
@@ -201,9 +203,9 @@ public class CalSummaryCache {
       long actualRangeStart = 0;
       long actualRangeEnd = 0;
       int numInstances = 0;
-      Collection<CalendarItem.Instance> instances =
+      Collection<Instance> instances =
           calItem.expandInstances(rangeStart, rangeEnd, true);
-      for (CalendarItem.Instance inst : instances) {
+      for (Instance inst : instances) {
         try {
           long instStart = inst.getStart();
           long duration = inst.getEnd() - instStart;
@@ -289,7 +291,6 @@ public class CalSummaryCache {
       OperationContext octxt,
       Mailbox mbox,
       int folderId,
-      MailItem.Type type,
       long rangeStart,
       long rangeEnd,
       CalendarData prevCalData,
@@ -307,18 +308,18 @@ public class CalSummaryCache {
       // Ignore existing data if its range doesn't include the entire requested range.
       // We have to scan the calendar folder.
       return reloadCalendarOverRangeWithFolderScan(
-          octxt, mbox, folderId, type, rangeStart, rangeEnd, null);
+          octxt, mbox, folderId, rangeStart, rangeEnd, null);
     }
     if (!incrementalUpdate || prevCalData.getNumStaleItems() > S_MAX_STALE_ITEMS) {
       // If incremental update of stale items is disabled, do it with folder scan.
       // If there are too many stale items, do it with folder scan as that may be faster.
       return reloadCalendarOverRangeWithFolderScan(
-          octxt, mbox, folderId, type, rangeStart, rangeEnd, prevCalData);
+          octxt, mbox, folderId, rangeStart, rangeEnd, prevCalData);
     }
 
     Set<Integer> staleItemIds = new HashSet<>();
     prevCalData.copyStaleItemIdsTo(staleItemIds);
-    Folder folder = mbox.getFolderById(octxt, folderId);
+    Folder folder = new MailboxFolders(mbox).getFolderById(octxt, folderId);
     CalendarData calData = new CalendarData(folderId, folder.getImapMODSEQ(), rangeStart, rangeEnd);
     for (Iterator<CalendarItemData> iter = prevCalData.calendarItemIterator(); iter.hasNext(); ) {
       CalendarItemData existing = iter.next();
@@ -365,9 +366,9 @@ public class CalSummaryCache {
       long rangeStart,
       long rangeEnd)
       throws ServiceException {
-    CalendarItem calItem = null;
+    Appointment calItem = null;
     try {
-      calItem = mbox.getCalendarItemById(octxt, calItemId);
+      calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, calItemId);
     } catch (MailServiceException e) {
       if (!e.getCode().equals(MailServiceException.NO_SUCH_ITEM)
           && !e.getCode().equals(MailServiceException.NO_SUCH_APPT)
@@ -391,7 +392,6 @@ public class CalSummaryCache {
       OperationContext octxt,
       Mailbox mbox,
       int folderId,
-      MailItem.Type type,
       long rangeStart,
       long rangeEnd,
       CalendarData prevCalData)
@@ -408,11 +408,11 @@ public class CalSummaryCache {
         && (rangeStart < prevCalData.getRangeStart() || rangeEnd > prevCalData.getRangeEnd()))
       prevCalData = null;
 
-    Folder folder = mbox.getFolderById(octxt, folderId);
+    Folder folder = new MailboxFolders(mbox).getFolderById(octxt, folderId);
     CalendarData calData = new CalendarData(folderId, folder.getImapMODSEQ(), rangeStart, rangeEnd);
-    Collection<CalendarItem> calItems =
-        mbox.getCalendarItemsForRange(octxt, type, rangeStart, rangeEnd, folderId, null);
-    for (CalendarItem calItem : calItems) {
+    Collection<Appointment> calItems =
+        new MailboxCalendar(mbox).getCalendarItemsForRange(octxt, rangeStart, rangeEnd, folderId, null);
+    for (Appointment calItem : calItems) {
       if (prevCalData != null) {
         // Reuse the appointment if it didn't change.
         CalendarItemData cur = prevCalData.getCalendarItemData(calItem.getId());
@@ -428,12 +428,10 @@ public class CalSummaryCache {
     return calData; // return a non-null object even if there are no items in the range
   }
 
-  // get summary for all appts/tasks in a calendar folder
   public CalendarDataResult getCalendarSummary(
       OperationContext octxt,
       String targetAcctId,
       int folderId,
-      MailItem.Type type,
       long rangeStart,
       long rangeEnd,
       boolean computeSubRange)
@@ -452,13 +450,13 @@ public class CalSummaryCache {
       ZimbraPerf.COUNTER_CALENDAR_CACHE_MEM_HIT.increment(0);
       if (!targetAcctOnLocalServer) return null;
       Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(targetAcct);
-      Folder folder = mbox.getFolderById(octxt, folderId);
+      Folder folder = new MailboxFolders(mbox).getFolderById(octxt, folderId);
       Account authAcct = octxt != null ? octxt.getAuthenticatedUser() : null;
       boolean asAdmin = octxt != null && octxt.isUsingAdminPrivileges();
-      result.allowPrivateAccess = CalendarItem.allowPrivateAccess(folder, authAcct, asAdmin);
+      result.allowPrivateAccess = Appointment.allowPrivateAccess(folder, authAcct, asAdmin);
       result.data =
           reloadCalendarOverRangeWithFolderScan(
-              octxt, mbox, folderId, type, rangeStart, rangeEnd, null);
+              octxt, mbox, folderId, rangeStart, rangeEnd, null);
       if (ZimbraLog.calendar.isDebugEnabled()) {
         ZimbraLog.calendar.debug(
             "Calendar Summary for %s reloaded (no cache) - %s items private=%s",
@@ -517,7 +515,7 @@ public class CalSummaryCache {
     boolean incrementalUpdate = S_MAX_STALE_ITEMS > 0;
 
     Mailbox mbox = MailboxManager.getInstance().getMailboxByAccountId(targetAcctId);
-    Folder folder = mbox.getFolderById(octxt, folderId); // ACL check occurs here.
+    Folder folder = new MailboxFolders(mbox).getFolderById(octxt, folderId); // ACL check occurs here.
     // All subsequent mailbox access is done as owner to avoid permission errors.
     OperationContext ownerOctxt = new OperationContext(targetAcct);
     int currentModSeq = folder.getImapMODSEQ();
@@ -594,7 +592,6 @@ public class CalSummaryCache {
               ownerOctxt,
               mbox,
               folderId,
-              type,
               defaultRange.getFirst(),
               defaultRange.getSecond(),
               reusableCalData,
@@ -632,7 +629,6 @@ public class CalSummaryCache {
               ownerOctxt,
               mbox,
               folderId,
-              type,
               rangeStart,
               rangeEnd,
               reusableCalData,
@@ -709,8 +705,8 @@ public class CalSummaryCache {
     if (mods.created != null) {
       for (Map.Entry<ModificationKey, BaseItemInfo> entry : mods.created.entrySet()) {
         BaseItemInfo item = entry.getValue();
-        if (item instanceof CalendarItem) {
-          CalendarItem calItem = (CalendarItem) item;
+        if (item instanceof Appointment) {
+          Appointment calItem = (Appointment) item;
           int folderId = calItem.getFolderId();
           invalidateItem(calItem.getMailbox(), folderId, calItem.getId());
         }
@@ -720,8 +716,8 @@ public class CalSummaryCache {
       for (Map.Entry<ModificationKey, Change> entry : mods.modified.entrySet()) {
         Change change = entry.getValue();
         Object whatChanged = change.what;
-        if (whatChanged instanceof CalendarItem) {
-          CalendarItem item = (CalendarItem) whatChanged;
+        if (whatChanged instanceof Appointment) {
+          Appointment item = (Appointment) whatChanged;
           Mailbox mbox = item.getMailbox();
           int folderId = item.getFolderId();
           int itemId = item.getId();

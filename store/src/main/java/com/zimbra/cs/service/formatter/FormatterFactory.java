@@ -23,7 +23,6 @@ public class FormatterFactory {
      */
     public enum FormatType
     {
-            ATOM("atom", "application/atom+xml"),
             CONTACT_FOLDER("cf", "text/x-delimitted-fields"),
             CSV("csv", "text/csv"),
             LDIF("ldif", MimeConstants.CT_TEXT_LDIF),
@@ -34,7 +33,6 @@ public class FormatterFactory {
             ICS("ics", MimeConstants.CT_TEXT_CALENDAR),
             IFB("ifb", MimeConstants.CT_TEXT_CALENDAR),
             JSON("json", MimeConstants.CT_APPLICATION_JSON),
-            RSS("rss", "application/rss+xml"),
             SYNC("sync", MimeConstants.CT_APPLICATION_OCTET_STREAM),
             TAR("tar", "application/x-tar"),
             TGZ("tgz", "application/x-compressed"),
@@ -117,15 +115,11 @@ public class FormatterFactory {
         addFormatter(new NetscapeLdifFormatter());
         addFormatter(new VcfFormatter());
         addFormatter(new IcsFormatter());
-        addFormatter(new RssFormatter());
-        addFormatter(new AtomFormatter());
         addFormatter(new NativeFormatter());
-        addFormatter(new FreeBusyFormatter());
         addFormatter(new IfbFormatter());
         addFormatter(new SyncFormatter());
         addFormatter(new XmlFormatter());
         addFormatter(new JsonFormatter());
-        addFormatter(new HtmlFormatter());
         addFormatter(new TarFormatter());
         addFormatter(new TgzFormatter());
         addFormatter(new ZipFormatter());

@@ -10,10 +10,11 @@ import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.AddInviteData;
-import com.zimbra.cs.mailbox.Mailbox.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar.AddInviteData;
+import com.zimbra.cs.mailbox.MailboxCalendar.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -49,7 +50,7 @@ public class AddCalendarItemInvite extends CalendarRequest {
         SetCalendarItem.getSetCalendarItemData(zsc, octxt, acct, mbox, request, parser);
 
     Invite inv = scid.invite;
-    CalendarItem calItem = mbox.getCalendarItemByUid(octxt, inv.getUid());
+    Appointment calItem = new MailboxCalendar(mbox).getCalendarItemByUid(octxt, inv.getUid());
     int folderId = Mailbox.ID_FOLDER_CALENDAR;
     if (calItem != null) {
       int f = calItem.getFolderId();
@@ -138,12 +139,12 @@ public class AddCalendarItemInvite extends CalendarRequest {
       }
     }
 
-    AddInviteData aid = mbox.addInvite(octxt, inv, folderId, scid.message, false, false, true);
+    AddInviteData aid = new MailboxCalendar(mbox).addInvite(octxt, inv, folderId, scid.message, false, false, true);
     if (aid != null) {
-      calItem = mbox.getCalendarItemById(octxt, aid.calItemId);
+      calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, aid.calItemId);
       if (calItem != null) {
         Invite[] invs = calItem.getInvites(aid.invId);
-        if (invs != null && invs.length > 0) {
+        if (invs.length > 0) {
           response.addAttribute(MailConstants.A_CAL_ID, aid.calItemId);
           response.addAttribute(MailConstants.A_CAL_INV_ID, aid.invId);
           response.addAttribute(MailConstants.A_CAL_COMPONENT_NUM, invs[0].getComponentNum());

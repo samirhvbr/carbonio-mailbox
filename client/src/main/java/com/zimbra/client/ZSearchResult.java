@@ -5,6 +5,8 @@
 
 package com.zimbra.client;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.MoreObjects;
 import com.zimbra.client.event.ZModifyConversationEvent;
 import com.zimbra.client.event.ZModifyEvent;
@@ -14,7 +16,6 @@ import com.zimbra.common.soap.MailConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
-import org.json.JSONException;
 
 public class ZSearchResult implements ToZJSONObject {
 
@@ -35,20 +36,7 @@ public class ZSearchResult implements ToZJSONObject {
     }
   }
 
-  public ZSearchResult(
-      List<ZSearchHit> hits,
-      ZConversationSummary convSummary,
-      boolean hasMore,
-      String sortBy,
-      int offset) {
-    this.hits = hits;
-    this.convSummary = convSummary;
-    this.hasMore = hasMore;
-    this.sortBy = sortBy;
-    this.offset = offset;
-  }
-
-  private void init(Element resp, Element el, TimeZone tz) throws ServiceException {
+	private void init(Element resp, Element el, TimeZone tz) throws ServiceException {
     sortBy = resp.getAttribute(MailConstants.A_SORTBY);
     hasMore = resp.getAttributeBool(MailConstants.A_QUERY_MORE);
     offset = (int) resp.getAttributeLong(MailConstants.A_QUERY_OFFSET, -1);
@@ -66,7 +54,7 @@ public class ZSearchResult implements ToZJSONObject {
         hits.add(hit);
         imapHits.add(hit);
       } else if (h.getName().equals(MailConstants.E_APPOINTMENT)) {
-        ZAppointmentHit.addInstances(h, hits, tz, false);
+        ZAppointmentHit.addInstances(h, hits, tz);
       } else if (h.getName().equals(MailConstants.E_HIT)) {
         ZIdHit hit = new ZIdHit(h);
         hits.add(hit);
@@ -97,14 +85,7 @@ public class ZSearchResult implements ToZJSONObject {
     return hasMore;
   }
 
-  /**
-   * @return the sort by value
-   */
-  public String getSortBy() {
-    return sortBy;
-  }
-
-  /**
+	/**
    * @return offset of the search
    */
   public int getOffset() {
@@ -112,12 +93,12 @@ public class ZSearchResult implements ToZJSONObject {
   }
 
   @Override
-  public ZJSONObject toZJSONObject() throws JSONException {
-    ZJSONObject zjo = new ZJSONObject();
+  public ObjectNode toObjectNode() {
+    ObjectNode zjo = JsonNodeFactory.instance.objectNode();
     zjo.put("more", hasMore);
-    zjo.put("sortBy", sortBy);
+    if (sortBy != null) zjo.put("sortBy", sortBy);
     zjo.put("offset", offset);
-    zjo.put("hits", hits);
+    ZObjectNode.put(zjo, "hits", hits);
     return zjo;
   }
 
@@ -130,7 +111,7 @@ public class ZSearchResult implements ToZJSONObject {
   }
 
   public String dump() {
-    return ZJSONObject.toString(this);
+    return ToZJSONObject.toString(this);
   }
 
   /*
@@ -171,11 +152,11 @@ public class ZSearchResult implements ToZJSONObject {
     }
 
     @Override
-    public ZJSONObject toZJSONObject() throws JSONException {
-      ZJSONObject zjo = new ZJSONObject();
-      zjo.put("id", mId);
-      zjo.put("flags", mFlags);
-      zjo.put("tags", mTags);
+    public ObjectNode toObjectNode() {
+      ObjectNode zjo = JsonNodeFactory.instance.objectNode();
+      if (mId != null) zjo.put("id", mId);
+      if (mFlags != null) zjo.put("flags", mFlags);
+      if (mTags != null) zjo.put("tags", mTags);
       zjo.put("messageCount", mMessageCount);
       return zjo;
     }
@@ -185,48 +166,5 @@ public class ZSearchResult implements ToZJSONObject {
       return String.format("[ZConversationSummary %s]", mId);
     }
 
-    public String dump() {
-      return ZJSONObject.toString(this);
-    }
-
-    public String getFlags() {
-      return mFlags;
-    }
-
-    public String getTagIds() {
-      return mTags;
-    }
-
-    public int getMessageCount() {
-      return mMessageCount;
-    }
-
-    public boolean hasFlags() {
-      return mFlags != null && mFlags.length() > 0;
-    }
-
-    public boolean hasTags() {
-      return mTags != null && mTags.length() > 0;
-    }
-
-    public boolean hasAttachment() {
-      return hasFlags() && mFlags.indexOf(ZConversation.Flag.attachment.getFlagChar()) != -1;
-    }
-
-    public boolean isFlagged() {
-      return hasFlags() && mFlags.indexOf(ZConversation.Flag.flagged.getFlagChar()) != -1;
-    }
-
-    public boolean isSentByMe() {
-      return hasFlags() && mFlags.indexOf(ZConversation.Flag.sentByMe.getFlagChar()) != -1;
-    }
-
-    public boolean isUnread() {
-      return hasFlags() && mFlags.indexOf(ZConversation.Flag.unread.getFlagChar()) != -1;
-    }
-
-    public boolean isDraft() {
-      return hasFlags() && mFlags.indexOf(ZConversation.Flag.draft.getFlagChar()) != -1;
-    }
   }
 }

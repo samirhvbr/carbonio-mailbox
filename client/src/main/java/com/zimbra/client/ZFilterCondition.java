@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
-import org.json.JSONException;
 
 import com.google.common.base.Joiner;
 import com.zimbra.common.filter.Sieve;
@@ -21,7 +20,7 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.zclient.ZClientException;
 import com.zimbra.soap.mail.type.FilterTest;
 
-public abstract class ZFilterCondition implements ToZJSONObject {
+public abstract class ZFilterCondition {
 
     public static final String C_ADDRESS = "address";
     public static final String C_ADDRESSBOOK = "addressbook";
@@ -37,8 +36,6 @@ public abstract class ZFilterCondition implements ToZJSONObject {
     public static final String C_INVITE = "invite";
     public static final String C_ME = "me";
     public static final String C_MIME_HEADER = "mime_header";
-    public static final String C_NOT_ATTACHMENT = "not attachment";
-    public static final String C_NOT_EXISTS = "not exists";
     public static final String C_SIZE = "size";
     public static final String C_TRUE = "true";
 
@@ -277,110 +274,11 @@ public abstract class ZFilterCondition implements ToZJSONObject {
     public abstract String getName();
 
     @Override
-    public ZJSONObject toZJSONObject() throws JSONException {
-        // TODO: Implement in subclasses?
-        ZJSONObject jo = new ZJSONObject();
-        jo.put("name", getName());
-        return jo;
-    }
-
-    @Override
     public String toString() {
         return String.format("[ZFilterCondition %s]", getName());
     }
 
-    public String dump() {
-        return ZJSONObject.toString(this);
-    }
-
     public abstract String toConditionString();
-
-    public static final class ZCommunityRequestsCondition extends ZFilterCondition {
-        private final SimpleOp op;
-
-        public ZCommunityRequestsCondition(SimpleOp op) {
-            this.op = op;
-        }
-
-        ZCommunityRequestsCondition(FilterTest.CommunityRequestsTest test) {
-            this.op = test.isNegative() ? SimpleOp.NOT_IS : SimpleOp.IS;
-        }
-
-        @Override
-        public String getName() {
-            return "community_requests";
-        }
-
-        @Override
-        FilterTest.CommunityRequestsTest toJAXB() {
-            FilterTest.CommunityRequestsTest test = new FilterTest.CommunityRequestsTest();
-            test.setNegative(op == SimpleOp.NOT_IS);
-            return test;
-        }
-
-        @Override
-        public String toConditionString() {
-            return "community_requests" + (op == SimpleOp.IS ? "" : " not");
-        }
-    }
-
-    public static final class ZCommunityContentCondition extends ZFilterCondition {
-        private final SimpleOp op;
-
-        public ZCommunityContentCondition(SimpleOp op) {
-            this.op = op;
-        }
-
-        ZCommunityContentCondition(FilterTest.CommunityContentTest test) {
-            this.op = test.isNegative() ? SimpleOp.NOT_IS : SimpleOp.IS;
-        }
-
-        @Override
-        public String getName() {
-            return "community_content";
-        }
-
-        @Override
-        FilterTest.CommunityContentTest toJAXB() {
-            FilterTest.CommunityContentTest test = new FilterTest.CommunityContentTest();
-            test.setNegative(op == SimpleOp.NOT_IS);
-            return test;
-        }
-
-        @Override
-        public String toConditionString() {
-            return "community_content" + (op == SimpleOp.IS ? "" : " not");
-        }
-    }
-
-    public static final class ZCommunityConnectionsCondition extends ZFilterCondition {
-        private final SimpleOp op;
-
-        public ZCommunityConnectionsCondition(SimpleOp op) {
-            this.op = op;
-        }
-
-        ZCommunityConnectionsCondition(FilterTest.CommunityConnectionsTest test) {
-            this.op = test.isNegative() ? SimpleOp.NOT_IS : SimpleOp.IS;
-        }
-
-        @Override
-        public String getName() {
-            return "community_connections";
-        }
-
-        @Override
-        FilterTest.CommunityConnectionsTest toJAXB() {
-            FilterTest.CommunityConnectionsTest test = new FilterTest.CommunityConnectionsTest();
-            test.setNegative(op == SimpleOp.NOT_IS);
-            return test;
-        }
-
-        @Override
-        public String toConditionString() {
-            return "community_connections" + (op == SimpleOp.IS ? "" : " not");
-        }
-    }
 
     public static final class ZFacebookCondition extends ZFilterCondition {
         private final SimpleOp op;
@@ -673,15 +571,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             return C_ADDRESSBOOK;
         }
 
-        public AddressBookOp getAddressBookOp() {
-            return op;
-        }
-
-        public String getHeader() {
-            return header;
-        }
-
-        @Override
+			@Override
         FilterTest.AddressBookTest toJAXB() {
             FilterTest.AddressBookTest test = new FilterTest.AddressBookTest(header);
             test.setNegative(op == AddressBookOp.NOT_IN);
@@ -765,11 +655,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
         private final boolean caseSensitive;
         private final String text;
 
-        public ZBodyCondition(BodyOp op, String text) {
-            this(op, false, text);
-        }
-
-        public ZBodyCondition(BodyOp op, boolean caseSensitive, String text) {
+			public ZBodyCondition(BodyOp op, boolean caseSensitive, String text) {
             this.op = op;
             this.caseSensitive = caseSensitive;
             this.text = text;
@@ -786,15 +672,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             return C_BODY;
         }
 
-        public BodyOp getBodyOp() {
-            return op;
-        }
-
-        public boolean isCaseSensitive() {
-            return caseSensitive;
-        }
-
-        public String getText() {
+			public String getText() {
             return text;
         }
 
@@ -834,15 +712,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             return C_CURRENT_DAY;
         }
 
-        public SimpleOp getOp() {
-            return op;
-        }
-
-        public String getDays() {
-            return days;
-        }
-
-        @Override
+			@Override
         public String toConditionString() {
             return "current_day_of_week " + (op == SimpleOp.IS ? "is " : "not_is ") + days;
         }
@@ -870,43 +740,11 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.size = test.getSize();
         }
 
-        public SizeOp getSizeOp() {
-            return op;
-        }
-
-        public String getSize() {
+			public String getSize() {
             return size;
         }
 
-        public String getUnits() {
-            String val = getSize();
-            if (val != null) {
-                if (val.endsWith("M")) {
-                    return "M";
-                } else if (val.endsWith("K")) {
-                    return "K";
-                } else if (val.endsWith("G")) {
-                    return "G";
-                }
-            }
-            return "B";
-        }
-
-        public String getSizeNoUnits() {
-            String val = getSize();
-            if (val != null) {
-                if (val.endsWith("M")) {
-                    return val.substring(0, val.length()-1);
-                } else if (val.endsWith("K")) {
-                    return val.substring(0, val.length()-1);
-                } else if (val.endsWith("G")) {
-                    return val.substring(0, val.length()-1);
-                }
-            }
-            return val;
-        }
-
-        @Override
+			@Override
         public String toConditionString() {
             return "size " + op.name().toLowerCase() + " " + ZFilterRule.quotedString(getSize());
         }
@@ -930,12 +768,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
         private final DateOp op;
         private final Date date;
 
-        public ZDateCondition(DateOp op, Date date) {
-            this.op = op;
-            this.date = date;
-        }
-
-        public ZDateCondition(DateOp op, String dateStr) throws ServiceException {
+			public ZDateCondition(DateOp op, String dateStr) throws ServiceException {
             this.op = op;
             try {
                 this.date = new SimpleDateFormat("yyyyMMdd").parse(dateStr);
@@ -949,15 +782,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.date = new Date(test.getDate() * 1000);
         }
 
-        public DateOp getDateOp() {
-            return op;
-        }
-
-        public Date getDate() {
-            return date;
-        }
-
-        public String getDateString() {
+			public String getDateString() {
             return Sieve.DATE_PARSER.format(date);
         }
 
@@ -995,15 +820,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.time = test.getTime();
         }
 
-        public DateOp getDateOp() {
-            return op;
-        }
-
-        public String getTimeStr() {
-            return time;
-        }
-
-        @Override
+			@Override
         public String toConditionString() {
             return "current_time " + op.name().toLowerCase() + " " + time;
         }
@@ -1046,11 +863,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
         private final String headerName;
         private final String value;
 
-        public ZHeaderCondition(String headerName, HeaderOp op, String value) {
-            this(headerName, op, false, value);
-        }
-
-        public ZHeaderCondition(String headerName, HeaderOp op, boolean caseSensitive, String value) {
+			public ZHeaderCondition(String headerName, HeaderOp op, boolean caseSensitive, String value) {
             this.headerName = headerName;
             this.op = op;
             this.caseSensitive = caseSensitive;
@@ -1064,15 +877,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.value = test.getValue();
         }
 
-        public HeaderOp getHeaderOp() {
-            return op;
-        }
-
-        public boolean isCaseSensitive() {
-            return caseSensitive;
-        }
-
-        public String getHeaderName() {
+			public String getHeaderName() {
             return headerName;
         }
 
@@ -1109,11 +914,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
         private final String headerName;
         private final String value;
 
-        public ZMimeHeaderCondition(String headerName, HeaderOp op, String value) {
-            this(headerName, op, false, value);
-        }
-
-        public ZMimeHeaderCondition(String headerName, HeaderOp op, boolean caseSensitive, String value) {
+			public ZMimeHeaderCondition(String headerName, HeaderOp op, boolean caseSensitive, String value) {
             this.headerName = headerName;
             this.op = op;
             this.caseSensitive = caseSensitive;
@@ -1127,15 +928,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.value = test.getValue();
         }
 
-        public HeaderOp getHeaderOp() {
-            return op;
-        }
-
-        public boolean isCaseSensitive() {
-            return caseSensitive;
-        }
-
-        public String getHeaderName() {
+			public String getHeaderName() {
             return headerName;
         }
 
@@ -1182,15 +975,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.value = value;
         }
 
-        public ZAddressCondition(String headerName, Sieve.AddressPart part, HeaderOp op, String value) {
-            this.headerName = headerName;
-            this.part = part;
-            this.op = op;
-            this.caseSensitive = false;
-            this.value = value;
-        }
-
-        ZAddressCondition(FilterTest.AddressTest test) throws ServiceException{
+			ZAddressCondition(FilterTest.AddressTest test) throws ServiceException{
             this.headerName = test.getHeader();
             this.part = Sieve.AddressPart.fromString(test.getPart());
             this.op = HeaderOp.of(Sieve.StringComparison.fromString(test.getStringComparison()), test.isNegative());
@@ -1210,19 +995,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             return C_ADDRESS;
         }
 
-        public HeaderOp getHeaderOp() {
-            return op;
-        }
-
-        public String getHeaderName() {
-            return headerName;
-        }
-
-        public String getHeaderValue() {
-            return value;
-        }
-
-        @Override
+			@Override
         FilterTest.AddressTest toJAXB() {
             FilterTest.AddressTest test = new FilterTest.AddressTest();
             test.setHeader(headerName);
@@ -1249,11 +1022,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.headerName = test.getHeader();
         }
 
-        public boolean getExists() {
-            return exists;
-        }
-
-        public String getHeaderName() {
+			public String getHeaderName() {
             return headerName;
         }
 
@@ -1286,11 +1055,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             this.exists = !test.isNegative();
         }
 
-        public boolean getExists() {
-            return exists;
-        }
-
-        @Override
+			@Override
         public String toConditionString() {
             return exists ? "attachment exists" : "attachment not_exists";
         }
@@ -1309,32 +1074,12 @@ public abstract class ZFilterCondition implements ToZJSONObject {
     }
 
     public static final class ZInviteCondition extends ZFilterCondition {
-        public static final String METHOD_ANYREQUEST = "anyrequest";
-        public static final String METHOD_ANYREPLY = "anyreply";
-        public static final String METHOD_PUBLISH = "publish";
-        public static final String METHOD_REQUEST = "request";
-        public static final String METHOD_REPLY = "reply";
-        public static final String METHOD_ADD = "add";
-        public static final String METHOD_CANCEL = "cancel";
-        public static final String METHOD_REFRESH = "refresh";
-        public static final String METHOD_DECLINECOUNTER = "declinecounter";
 
         private final boolean invite;
         private final List<String> methods = new ArrayList<>();
 
         public ZInviteCondition(boolean isInvite) {
             this.invite = isInvite;
-        }
-
-        public ZInviteCondition(boolean invite, String method) {
-            this(invite, Collections.singletonList(method));
-        }
-
-        public ZInviteCondition(boolean invite, List<String> methods) {
-            this.invite = invite;
-            if (methods != null) {
-                this.methods.addAll(methods);
-            }
         }
 
         ZInviteCondition(FilterTest.InviteTest test) {
@@ -1347,11 +1092,7 @@ public abstract class ZFilterCondition implements ToZJSONObject {
             Collections.addAll(methods, args);
         }
 
-        public boolean isInvite() {
-            return invite;
-        }
-
-        @Override
+			@Override
         public String toConditionString() {
             StringBuilder buf = new StringBuilder("invite ");
             if (!invite) {

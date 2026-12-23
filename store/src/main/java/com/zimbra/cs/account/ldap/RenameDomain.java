@@ -55,9 +55,7 @@ public class RenameDomain {
         public abstract DistributionList getDistributionListById(String id) throws ServiceException;
         public abstract DynamicGroup getDynamicGroupById(String id) throws ServiceException;
 
-        public abstract void createEntry(String dn, Map<String, Object> attrs) throws ServiceException;
-        public abstract void deleteEntry(String dn) throws ServiceException;
-        public abstract void renameEntry(String oldDn, String newDn) throws ServiceException;
+			public abstract void renameEntry(String oldDn, String newDn) throws ServiceException;
 
         public abstract void searchDirectory(SearchDirectoryOptions options, NamedEntry.Visitor visitor)
         throws ServiceException;
@@ -684,7 +682,7 @@ public class RenameDomain {
             }
 
             // modify the entry in the new domain
-            Map<String, Object> fixedAttrs = fixupAddrs(entry, sDLAttrsNeedRename);
+            Map<String, Object> fixedAttrs = fixupAddrs(entry);
 
             // modify the entry
             try {
@@ -695,7 +693,7 @@ public class RenameDomain {
             }
         }
 
-        private Map<String, Object> fixupAddrs(NamedEntry entry, String[] attrsNeedRename)  {
+        private Map<String, Object> fixupAddrs(NamedEntry entry)  {
 
             // replace the addr attrs
             Map<String, Object> attrs = Maps.newHashMap(entry.getAttrs(false));
@@ -705,7 +703,7 @@ public class RenameDomain {
                 attrs.remove(Provisioning.A_member);
             }
 
-            for (String attr : attrsNeedRename) {
+            for (String attr : sDLAttrsNeedRename) {
                 boolean addrCanBeDomainOnly = addrContainsDomainOnly(attr);
 
                 String[] values = entry.getMultiAttr(attr, false);
@@ -1052,10 +1050,6 @@ public class RenameDomain {
     private static void debug(String format, Object ... objects) {
         if (sRenameDomainLog.isDebugEnabled())
             sRenameDomainLog.debug(String.format(format, objects));
-    }
-
-    private static void info(String format, Object ... objects) {
-        sRenameDomainLog.info(String.format(format, objects));
     }
 
 }

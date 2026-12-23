@@ -39,6 +39,7 @@ import com.zimbra.cs.account.TokenUtil;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailItem.Type;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.Metadata;
 import com.zimbra.cs.mailbox.MetadataList;
 import com.zimbra.cs.mime.Mime;
@@ -92,7 +93,7 @@ public class AccountUtil {
    * @throws ServiceException when exceeds quota
    */
   public static void checkQuotaWhenSendMail(Mailbox mbox) throws ServiceException {
-    Account account = mbox.getAccount();
+    Account account = Provisioning.getInstance().getAccountByMailbox(mbox);
     QuotaCheckSingleton.getInstance().onSendMessage(account);
   }
 
@@ -474,7 +475,7 @@ public class AccountUtil {
         || dsRootFolderIds.contains(folderId)) {
       return folderId;
     }
-    return getRootFolderIdForItem(mbox.getFolderById(null, folderId), mbox, dsRootFolderIds);
+    return getRootFolderIdForItem(new MailboxFolders(mbox).getFolderById(null, folderId), mbox, dsRootFolderIds);
   }
 
   public static Set<String> parseConfig(Metadata config) throws ServiceException {

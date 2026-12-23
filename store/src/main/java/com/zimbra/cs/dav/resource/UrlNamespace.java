@@ -21,13 +21,16 @@ import com.zimbra.cs.account.Server;
 import com.zimbra.cs.dav.DavContext;
 import com.zimbra.cs.dav.DavException;
 import com.zimbra.cs.dav.service.DavServlet;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.Contact;
 import com.zimbra.cs.mailbox.DavNames;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxItems;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Mountpoint;
@@ -462,7 +465,7 @@ public class UrlNamespace {
 
     // simple case.  root folder or if id is specified.
     if ("/".equals(path)) {
-      item = mbox.getFolderByPath(octxt, "/");
+      item = new MailboxFolders(mbox).getFolderByPath(octxt, "/");
     } else if (id > 0) {
       item = mbox.getItemById(octxt, id, MailItem.Type.UNKNOWN);
     }
@@ -471,7 +474,7 @@ public class UrlNamespace {
     }
     // check for named items (folders, documents)
     try {
-      return getResourceFromMailItem(ctxt, mbox.getItemByPath(octxt, path));
+      return getResourceFromMailItem(ctxt, new MailboxItems(mbox).getItemByPath(octxt, path));
     } catch (MailServiceException.NoSuchItemException e) {
     }
 
@@ -489,7 +492,7 @@ public class UrlNamespace {
     Folder f = null;
     if (index != -1) {
       try {
-        f = mbox.getFolderByPath(octxt, folderPath);
+        f = new MailboxFolders(mbox).getFolderByPath(octxt, folderPath);
       } catch (MailServiceException.NoSuchItemException e) {
       }
     }
@@ -525,7 +528,7 @@ public class UrlNamespace {
         if (id > 0) {
           item = mbox.getItemById(octxt, id, MailItem.Type.UNKNOWN);
         } else {
-          item = mbox.getCalendarItemByUid(octxt, uid);
+          item = new MailboxCalendar(mbox).getCalendarItemByUid(octxt, uid);
         }
         if ((item != null) && (f.getId() != item.getFolderId())) {
           item = null;
@@ -558,7 +561,7 @@ public class UrlNamespace {
     Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(account);
     OperationContext octxt = ctxt.getOperationContext();
     ArrayList<DavResource> rss = new ArrayList<>();
-    for (Folder f : mbox.getVisibleFolders(octxt)) rss.add(getResourceFromMailItem(ctxt, f));
+    for (Folder f : new MailboxFolders(mbox).getVisibleFolders(octxt)) rss.add(getResourceFromMailItem(ctxt, f));
     return rss;
   }
 
@@ -571,8 +574,8 @@ public class UrlNamespace {
         Invite invite = calItemInfo.getInvite();
         if (invite == null && calItemInfo.calItemCreated()) {
           // Pre-6.0 data
-          CalendarItem item =
-              mbox.getCalendarItemById(ctxt.getOperationContext(), calItemInfo.getCalendarItemId());
+          Appointment item =
+              new MailboxCalendar(mbox).getCalendarItemById(ctxt.getOperationContext(), calItemInfo.getCalendarItemId());
           invite = calItemInfo.getInvite();
           int compNum = calItemInfo.getComponentNo();
           invite = item.getInvite(msg.getId(), compNum);
@@ -636,7 +639,7 @@ public class UrlNamespace {
           }
           break;
         case APPOINTMENT:
-          resource = new CalendarObject.LocalCalendarObject(ctxt, (CalendarItem) item);
+          resource = new CalendarObject.LocalCalendarObject(ctxt, (Appointment) item);
           break;
         case MESSAGE:
           resource = getCalendarItemForMessage(ctxt, (Message) item);

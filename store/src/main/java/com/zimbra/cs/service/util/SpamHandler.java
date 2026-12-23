@@ -37,6 +37,7 @@ import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailSender;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -71,9 +72,10 @@ public class SpamHandler {
         String isSpamString = sr.isSpam ? config.getSpamReportTypeSpam() : config.getSpamReportTypeHam();
 
         Mailbox mbox = MailboxManager.getInstance().getMailboxById(sr.mailboxId);
-        SMTPMessage out = AccountUtil.getSmtpMessageObj(mbox.getAccount());
+        SMTPMessage out = AccountUtil.getSmtpMessageObj(
+            Provisioning.getInstance().getAccountByMailbox(mbox));
 
-        Message msg = mbox.getMessageById(null, sr.messageId);
+        Message msg = new MailboxMail(mbox).getMessageById(null, sr.messageId);
 
         MimeMultipart mmp = new ZMimeMultipart("mixed");
 
@@ -248,7 +250,7 @@ public class SpamHandler {
             throw ServiceException.INVALID_REQUEST("Invalid address: " + address, e);
         }
 
-        report.accountName = mbox.getAccount().getName();
+        report.accountName = Provisioning.getInstance().getAccountByMailbox(mbox).getName();
         report.mailboxId = mbox.getId();
         if (octxt != null) {
             report.origIp = octxt.getRequestIP();
@@ -261,7 +263,7 @@ public class SpamHandler {
             reports.add(report);
             break;
         case CONVERSATION:
-            for (Message msg : mbox.getMessagesByConversation(null, itemId)) {
+            for (Message msg : new MailboxMail(mbox).getMessagesByConversation(null, itemId)) {
                 SpamReport msgReport = new SpamReport(report);
                 msgReport.messageId = msg.getId();
                 reports.add(report);

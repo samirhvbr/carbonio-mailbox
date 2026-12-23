@@ -28,6 +28,7 @@ import org.dom4j.QName;
 
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxFolders;
 import com.zimbra.client.ZMountpoint;
 import com.zimbra.common.account.Key;
 import com.zimbra.common.service.ServiceException;
@@ -501,12 +502,10 @@ public class DavContext {
             rss = (ArrayList<DavResource>) UrlNamespace.getResources(this, mUser, mPath, getDepth() == Depth.one);
         else {
             DavResource rs = UrlNamespace.getPrincipalAtUrl(this, mUri);
-            if (rs != null) {
-                ZimbraLog.addToContext(ZimbraLog.C_NAME, rs.getOwner());
-                rss.add(rs);
-                if (getDepth() == Depth.one)
-                    rss.addAll(rs.getChildren(this));
-            }
+            ZimbraLog.addToContext(ZimbraLog.C_NAME, rs.getOwner());
+            rss.add(rs);
+            if (getDepth() == Depth.one)
+                rss.addAll(rs.getChildren(this));
         }
         if (rss.isEmpty())
             throw new DavException("no DAV resource at "+mUri, HttpServletResponse.SC_NOT_FOUND, null);
@@ -646,14 +645,14 @@ public class DavContext {
             return destinationUrl;
         ZMailbox zmbx = getZMailbox(targetAcct);
         ItemId targetRoot = new ItemId("", Mailbox.ID_FOLDER_USER_ROOT);
-        Pair<ZFolder, String> match = zmbx.getFolderByPathLongestMatch(targetRoot.toString(), uc.path);
+        Pair<ZFolder, String> match = new ZMailboxFolders(zmbx).getFolderByPathLongestMatch(targetRoot.toString(), uc.path);
         ZFolder targetFolder = match.getFirst();
         if (targetFolder instanceof ZMountpoint) {
             ZMountpoint zmp = (ZMountpoint) targetFolder;
             ItemId target = new ItemId(zmp.getOwnerId(), Integer.parseInt(zmp.getRemoteId()));
             Account acct = Provisioning.getInstance().getAccountById(zmp.getOwnerId());
             ZMailbox targetZmbx = getZMailbox(acct);
-            ZFolder f = targetZmbx.getFolderById(target.toString());
+            ZFolder f = new ZMailboxFolders(targetZmbx).getFolderById(target.toString());
             String extraPath = match.getSecond();
             destinationUrl = DavServlet.DAV_PATH + "/" + acct.getName() + f.getPath() + ((extraPath != null) ? "/" + extraPath : "");
         }
@@ -668,9 +667,7 @@ public class DavContext {
         zoptions.setTargetAccount(acct.getId());
         zoptions.setTargetAccountBy(Key.AccountBy.id);
         ZMailbox zmbx = ZMailbox.getMailbox(zoptions);
-        if (zmbx != null) {
-            zmbx.setName(acct.getName()); /* need this when logging in using another user's auth */
-        }
+        zmbx.setName(acct.getName()); /* need this when logging in using another user's auth */
         return zmbx;
     }
 
@@ -684,7 +681,7 @@ public class DavContext {
         begin = dest.lastIndexOf("/", end-1);
         String newName = dest.substring(begin+1, end);
         newName = URLDecoder.decode(newName, StandardCharsets.UTF_8);
-        if (oldName.equals(newName) == false)
+        if (!oldName.equals(newName))
             return newName;
         else
             return null;

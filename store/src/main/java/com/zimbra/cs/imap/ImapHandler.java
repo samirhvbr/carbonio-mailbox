@@ -42,7 +42,6 @@ import com.google.common.base.Charsets;
 import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZSharedFolder;
@@ -99,6 +98,7 @@ import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.MailServiceException.NoSuchItemException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxItems;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.Tag;
 import com.zimbra.cs.mailclient.imap.IDInfo;
@@ -288,14 +288,6 @@ public abstract class ImapHandler {
 
     protected String getOrigRemoteIp() {
         return origRemoteIp;
-    }
-
-    protected String getVia() {
-        return via;
-    }
-
-    protected String getUserAgent() {
-        return userAgent;
     }
 
     protected void setLoggingContext() {
@@ -628,7 +620,7 @@ public abstract class ImapHandler {
             case 'I':
                 if (command.equals("ID") && extensionEnabled("ID")) {
                     req.skipSpace();
-                    Map<String, String> params = req.readParameters(true);
+                    Map<String, String> params = req.readParameters();
                     checkEOF(tag, req);
                     return doID(tag, params);
                 } else if (command.equals("IDLE") && extensionEnabled("IDLE")) {
@@ -1082,16 +1074,16 @@ public abstract class ImapHandler {
         if (req.peekChar() == ' ') {
             req.skipSpace();
             if (req.peekChar() != '(') {
-                qri.knownUIDs = req.readSequence(false);
+                qri.knownUIDs = req.readSequenceWithoutSpecials();
             }
             if (qri.knownUIDs == null || req.peekChar() == ' ') {
                 if (qri.knownUIDs != null) {
                     req.skipSpace();
                 }
                 req.skipChar('(');
-                qri.seqMilestones = req.readSequence(false);
+                qri.seqMilestones = req.readSequenceWithoutSpecials();
                 req.skipSpace();
-                qri.uidMilestones = req.readSequence(false);
+                qri.uidMilestones = req.readSequenceWithoutSpecials();
                 req.skipChar(')');
             }
         }
@@ -1824,8 +1816,8 @@ public abstract class ImapHandler {
             if (qri.seqMilestones != null && qri.uidMilestones != null) {
                 int lowwater = i4folder.getSequenceMatchDataLowWater(tag, qri.seqMilestones, qri.uidMilestones);
                 if (lowwater > 1) {
-                    String constrainedSet = i4folder.cropSubsequence(knownUIDs, true, lowwater, -1);
-                    String vanished = i4folder.invertSubsequence(constrainedSet, true, i4folder.getAllMessages());
+                    String constrainedSet = i4folder.cropSubsequence(knownUIDs, lowwater);
+                    String vanished = i4folder.invertSubsequence(constrainedSet, i4folder.getAllMessages());
                     if (!vanished.isEmpty()) {
                         sendUntagged("VANISHED (EARLIER) " + vanished);
                     }
@@ -1859,9 +1851,10 @@ public abstract class ImapHandler {
         }
 
         try {
-            MailboxStore mbox = path.getOwnerMailbox();
+            ImapMailboxStore mboxImap = path.getOwnerImapMailboxStore();
+            MailboxStore mbox = mboxImap == null ? null : mboxImap.getMailboxStore();
             if (mbox != null) {
-                mbox.createFolderForMsgs(getContext(), path.asResolvedPath());
+                mboxImap.getFolderStore().createFolderForMsgs(getContext(), path.asResolvedPath());
             } else {
                 throw AccountServiceException.NO_SUCH_ACCOUNT(path.getOwner());
             }
@@ -1908,7 +1901,8 @@ public abstract class ImapHandler {
                 }
             }
 
-            MailboxStore mboxStore = path.getOwnerMailbox();
+            ImapMailboxStore mboxStoreImap = path.getOwnerImapMailboxStore();
+            MailboxStore mboxStore = mboxStoreImap == null ? null : mboxStoreImap.getMailboxStore();
             if (path.useReferent()) {
                 // when users try to remove mountpoints, the IMAP client hard-deletes the subfolders!
                 //   deal with this by only *pretending* to delete subfolders of mountpoints
@@ -1921,7 +1915,7 @@ public abstract class ImapHandler {
                     throw ImapServiceException.CANNOT_DELETE_SYSTEM_FOLDER(folder.getPath());
                 }
                 if (!folder.hasSubfolders()) {
-                    mboxStore.deleteFolder(getContext(), folder.getFolderIdAsString());
+                    mboxStoreImap.getFolderStore().deleteFolder(getContext(), folder.getFolderIdAsString());
                     // deleting the folder also unsubscribes from it...
                     credentials.unsubscribe(path);
                 } else {
@@ -1929,7 +1923,7 @@ public abstract class ImapHandler {
                     //         names and does not have the \Noselect mailbox name attribute.
                     //         In this case, all messages in that mailbox are removed, and the
                     //         name will acquire the \Noselect mailbox name attribute."
-                    mboxStore.emptyFolder(getContext(), folder.getFolderIdAsString(), false);
+                    mboxStoreImap.getFolderStore().emptyFolder(getContext(), folder.getFolderIdAsString(), false);
                     // FIXME: add \Deleted flag to folder
                 }
             } else {
@@ -1981,13 +1975,14 @@ public abstract class ImapHandler {
                 throw MailServiceException.NO_SUCH_FOLDER(oldPath.asZimbraPath());
             }
 
-            MailboxStore mboxStore = oldPath.getOwnerMailbox();
+            ImapMailboxStore mboxStoreImap = oldPath.getOwnerImapMailboxStore();
+            MailboxStore mboxStore = mboxStoreImap == null ? null : mboxStoreImap.getMailboxStore();
             if (null != mboxStore) {
                 FolderStore pathFolder = oldPath.getFolder();
                 if (pathFolder.isInboxFolder()) {
                     throw ImapServiceException.CANT_RENAME_INBOX();
                 }
-                mboxStore.renameFolder(getContext(), pathFolder, "/" + newPath.asResolvedPath());
+                mboxStoreImap.getFolderStore().renameFolder(getContext(), pathFolder, "/" + newPath.asResolvedPath());
             } else {
                 ZimbraLog.imap.info("RENAME failed: cannot get mailbox for path: " + oldPath);
                 sendNO(tag, "RENAME failed");
@@ -2031,7 +2026,7 @@ public abstract class ImapHandler {
                 }
                 FolderStore folder = path.getFolder();
                 if (!folder.isIMAPSubscribed()) {
-                    path.getOwnerMailbox().flagFolderAsSubscribed(getContext(), folder);
+                    path.getOwnerImapMailboxStore().getFolderStore().flagFolderAsSubscribed(getContext(), folder);
                 }
             } else {
                 credentials.subscribe(path);
@@ -2064,7 +2059,7 @@ public abstract class ImapHandler {
                 try {
                     FolderStore folder = path.getFolder();
                     if (folder.isIMAPSubscribed()) {
-                        path.getOwnerMailbox().flagFolderAsUnsubscribed(getContext(), folder);
+                        path.getOwnerImapMailboxStore().getFolderStore().flagFolderAsUnsubscribed(getContext(), folder);
                     }
                 } catch (NoSuchItemException e) {
                 }
@@ -2085,7 +2080,7 @@ public abstract class ImapHandler {
         return true;
     }
 
-    private boolean doLIST(String tag, String referenceName, Set<String> mailboxNames,
+    boolean doLIST(String tag, String referenceName, Set<String> mailboxNames,
             byte selectOptions, byte returnOptions, byte status) throws ImapException, IOException {
         checkCommandThrottle(new ListCommand(referenceName, mailboxNames, selectOptions, returnOptions, status));
         if (!checkState(tag, State.AUTHENTICATED)) {
@@ -2122,8 +2117,6 @@ public abstract class ImapHandler {
 
         boolean selectRecursive = (selectOptions & SELECT_RECURSIVE) != 0;
 
-        int paginationSize = LC.zimbra_imap_folder_pagination_size.intValue();
-        boolean imapFolderPaginationEnabled = LC.zimbra_imap_folder_pagination_enabled.booleanValue();
         Map<ImapPath, Object> ownerMatches = new TreeMap<>();
         Map<ImapPath, Object> mountMatches = new TreeMap<>();
         Map<ImapPath, ItemId> ownerPaths = new HashMap<>();
@@ -2201,93 +2194,40 @@ public abstract class ImapHandler {
                 }
             }
 
-            if (!imapFolderPaginationEnabled) {
-                ZimbraLog.imap.info("Imap folder pagination not enabled");
-                ZimbraLog.imap.info("Total folder count - %s", ownerSelected.size());
-                // return only the selected folders (and perhaps their parents) matching the pattern
-                // for owner folders
-                populateFoldersList(ownerPaths, ownerSelected, ownerMatches, returnOptions, remoteSubscriptions, patterns, command, status, selectRecursive, false);
-                // for shared(mounted) folders
-                populateFoldersList(mountPaths, mountSelected, mountMatches, returnOptions, remoteSubscriptions, patterns, command, status, selectRecursive, true);
-                // send owners list first
-                if (!ownerMatches.isEmpty()) {
-                    for (Object match : ownerMatches.values()) {
-                        if (match instanceof String[]) {
-                            for (String response : (String[]) match) {
-                                sendUntagged(response);
-                            }
-                        } else {
-                            sendUntagged((String) match);
+            ZimbraLog.imap.info("Total folder count - %s", ownerSelected.size());
+            // return only the selected folders (and perhaps their parents) matching the pattern
+            // for owner folders
+            populateFoldersList(ownerPaths, ownerSelected, ownerMatches, returnOptions, remoteSubscriptions, patterns, command, status, selectRecursive, false);
+            // for shared(mounted) folders
+            populateFoldersList(mountPaths, mountSelected, mountMatches, returnOptions, remoteSubscriptions, patterns, command, status, selectRecursive, true);
+            // send owners list first
+            if (!ownerMatches.isEmpty()) {
+                for (Object match : ownerMatches.values()) {
+                    if (match instanceof String[]) {
+                        for (String response : (String[]) match) {
+                            sendUntagged(response);
                         }
+                    } else {
+                        sendUntagged((String) match);
                     }
                 }
-                // send shared(mounted) folders list
-                if (!mountMatches.isEmpty()) {
-                    for (Object match : mountMatches.values()) {
-                        if (match instanceof String[]) {
-                            for (String response : (String[]) match) {
-                                sendUntagged(response);
-                            }
-                        } else {
-                            sendUntagged((String) match);
-                        }
-                    }
-                }
-                ownerMatches = null;
-                ownerSelected = null;
-                mountMatches = null;
-                mountSelected = null;
-            } else {
-                ZimbraLog.imap.info("Imap folder pagination is enabled");
-                ZimbraLog.imap.info("Total folder count - %s is greater than folder pagination size - %s", ownerSelected.size(), paginationSize);
-                // send owners list first
-                Iterable<List<ImapPath>> ownerLists = Iterables.partition(ownerSelected, paginationSize);
-                for (List<ImapPath> listChunk: ownerLists) {
-                  Set<ImapPath> ownerSelectedChunk = new HashSet<>(listChunk);
-                    populateFoldersList(ownerPaths, ownerSelectedChunk, ownerMatches, returnOptions, remoteSubscriptions, patterns, command, status, selectRecursive, false);
-
-                    if (!ownerMatches.isEmpty()) {
-                        for (Object match : ownerMatches.values()) {
-                            if (match instanceof String[]) {
-                                for (String response : (String[]) match) {
-                                    sendUntagged(response);
-                                }
-                            } else {
-                                sendUntagged((String) match);
-                            }
-                        }
-                    }
-                    ownerMatches = null;
-                    ownerMatches = new TreeMap<>();
-                }
-                ownerLists = null;
-                ownerMatches = null;
-                ownerSelected = null;
-
-                // send shared(mounted) folders list
-                Iterable<List<ImapPath>> sharedLists = Iterables.partition(mountSelected, paginationSize);
-                for (List<ImapPath> listChunk: sharedLists) {
-                  Set<ImapPath> mountSelectedChunk = new HashSet<>(listChunk);
-                    populateFoldersList(mountPaths, mountSelectedChunk, mountMatches, returnOptions, remoteSubscriptions, patterns, command, status, selectRecursive, true);
-
-                    if (!mountMatches.isEmpty()) {
-                        for (Object match : mountMatches.values()) {
-                            if (match instanceof String[]) {
-                                for (String response : (String[]) match) {
-                                    sendUntagged(response);
-                                }
-                            } else {
-                                sendUntagged((String) match);
-                            }
-                        }
-                    }
-                    mountMatches = null;
-                    mountMatches = new TreeMap<>();
-                }
-                sharedLists = null;
-                mountMatches = null;
-                mountSelected = null;
             }
+            // send shared(mounted) folders list
+            if (!mountMatches.isEmpty()) {
+                for (Object match : mountMatches.values()) {
+                    if (match instanceof String[]) {
+                        for (String response : (String[]) match) {
+                            sendUntagged(response);
+                        }
+                    } else {
+                        sendUntagged((String) match);
+                    }
+                }
+            }
+            ownerMatches = null;
+            ownerSelected = null;
+            mountMatches = null;
+            mountSelected = null;
         } catch (ServiceException e) {
             ZimbraLog.imap.warn(command + " failed", e);
             sendNO(tag, command + " failed");
@@ -2406,41 +2346,45 @@ public abstract class ImapHandler {
             Map<ImapPath, ItemId> paths, Map<ImapPath, ItemId> mountPaths, boolean isMountPath) throws ServiceException {
         Collection<FolderStore> visibleFolders = imapStore.getVisibleFolders(getContext(), credentials,
                 owner, relativeTo);
-        // TODO - This probably needs to be the setting for the server for IMAP session's main mailbox
-        boolean isMailFolders =  Provisioning.getInstance().getLocalServer().isImapDisplayMailFoldersOnly();
         for (FolderStore folderStore : visibleFolders) {
-            if (!LC.zimbra_feature_safe_unsubscribe_folder_enabled.booleanValue() && folderStore.getFolderIdAsString().equals(Integer.toString(FolderConstants.ID_FOLDER_UNSUBSCRIBE))) {
-                continue;
-            }
-
-            //bug 6418 ..filter out folders which are contacts and chat for LIST command.
-            //  chat has item type of message.  hence ignoring the chat folder by name.
-            if (isMailFolders && (folderStore.isChatsFolder() || (folderStore.getName().equals ("Chats")))) {
-                continue;
-            }
-            /* In remote case, list includes children of mountpoints - filter them out here and instead
-             * tackle them via accumulatePaths in the owner mailbox. */
-            if (!(folderStore instanceof MountpointStore) && isInMountpointHierarchy(folderStore)) {
+            if (isHiddenFromList(folderStore)) {
                 continue;
             }
             ImapPath path = relativeTo == null ? new ImapPath(owner, folderStore, credentials) :
                 new ImapPath(owner, folderStore, relativeTo);
-            if (path.isVisible()) {
-                if (userAgent != null && userAgent.startsWith(IDInfo.DATASOURCE_IMAP_CLIENT_NAME)
-                        && folderStore.isSyncFolder()) {
-                    //bug 72577 - do not display folders synced with IMAP datasource to downstream
-                    // IMAP datasource connections
-                    continue;
-                }
-                if (folderStore instanceof MountpointStore) {
-                    isMountPath = true;
-                }
-                boolean alreadyTraversed = (!isMountPath) ? paths.put(path, path.asItemId()) != null : mountPaths.put(path, path.asItemId()) != null;
-                if (folderStore instanceof MountpointStore && !alreadyTraversed) {
-                    accumulatePaths(path.getOwnerImapMailboxStore(), owner, path, paths, mountPaths, true);
-                }
+            if (!path.isVisible()) {
+                continue;
+            }
+            if (folderStore instanceof MountpointStore) {
+                isMountPath = true;
+            }
+            boolean alreadyTraversed = (!isMountPath) ? paths.put(path, path.asItemId()) != null : mountPaths.put(path, path.asItemId()) != null;
+            if (folderStore instanceof MountpointStore && !alreadyTraversed) {
+                accumulatePaths(path.getOwnerImapMailboxStore(), owner, path, paths, mountPaths, true);
             }
         }
+    }
+
+    private boolean isHiddenFromList(FolderStore folderStore) throws ServiceException {
+        if (!LC.zimbra_feature_safe_unsubscribe_folder_enabled.booleanValue() && folderStore.getFolderIdAsString().equals(Integer.toString(FolderConstants.ID_FOLDER_UNSUBSCRIBE))) {
+            return true;
+        }
+        if (isChatsFolder(folderStore)) {
+            return true;
+        }
+        /* In remote case, list includes children of mountpoints - filter them out here and instead
+         * tackle them via accumulatePaths in the owner mailbox. */
+        if (!(folderStore instanceof MountpointStore) && isInMountpointHierarchy(folderStore)) {
+            return true;
+        }
+        //bug 72577 - do not display folders synced with IMAP datasource to downstream
+        // IMAP datasource connections
+        return userAgent != null && userAgent.startsWith(IDInfo.DATASOURCE_IMAP_CLIENT_NAME)
+                && folderStore.isSyncFolder();
+    }
+
+    private static boolean isChatsFolder(FolderStore folderStore) {
+        return folderStore.getName().equals("Chats");
     }
 
     /** Note this only really works with ZFolders - but that is sufficient for current needs */
@@ -2576,7 +2520,7 @@ public abstract class ImapHandler {
         return false;
     }
 
-    private boolean doLSUB(String tag, String referenceName, String mailboxName)
+    boolean doLSUB(String tag, String referenceName, String mailboxName)
             throws ImapException, IOException {
         checkCommandThrottle(new LsubCommand(referenceName, mailboxName));
         if (!checkState(tag, State.AUTHENTICATED)) {
@@ -2594,43 +2538,7 @@ public abstract class ImapHandler {
             // you cannot access your own mailbox via the /home/username mechanism
             String owner = patternPath.getOwner();
             if (owner == null || owner.indexOf('*') != -1 || owner.indexOf('%') != -1 || !patternPath.belongsTo(credentials)) {
-                Map<SubscribedImapPath, Boolean> hits = new HashMap<>();
-
-                if (owner == null) {
-                    MailboxStore mbox = credentials.getMailbox();
-                    boolean isMailFolders =  Provisioning.getInstance().getLocalServer().isImapDisplayMailFoldersOnly();
-                    for (FolderStore folder : mbox.getUserRootSubfolderHierarchy(getContext())) {
-                        //  chat has item type of message.hence ignoring the chat folder by name.
-                        if ((isMailFolders) && (folder.isChatsFolder() || (folder.getName().equals ("Chats")))) {
-                                continue;
-                        }
-                        String fAcctId = folder.getFolderItemIdentifier().accountId;
-                        if ((fAcctId != null) && !fAcctId.equals(credentials.getAccountId())) {
-                            // ignore imapSubscribed flag on remote folders - they apply to the remote acct
-                            continue;
-                        }
-                        if (folder.isIMAPSubscribed()) {
-                            checkSubscription(new SubscribedImapPath(
-                                    new ImapPath(null, folder, credentials)), pattern, childPattern, hits);
-                        }
-                    }
-                }
-
-                Set<String> remoteSubscriptions = credentials.listSubscriptions();
-                if (remoteSubscriptions != null && !remoteSubscriptions.isEmpty()) {
-                    for (String sub : remoteSubscriptions) {
-                        ImapPath subscribed = new ImapPath(sub, credentials);
-                        if ((owner == null) == (subscribed.getOwner() == null)) {
-                            checkSubscription(new SubscribedImapPath(subscribed), pattern, childPattern, hits);
-                        }
-                    }
-                }
-
-                subscriptions = new ArrayList<>(hits.size());
-                for (Entry<SubscribedImapPath, Boolean> hit : hits.entrySet()) {
-                    String attrs = hit.getValue() ? "" : "\\NoSelect";
-                    subscriptions.add("LSUB (" + attrs + ") \"/\" " + hit.getKey().asUtf7String());
-                }
+                subscriptions = listSubscriptions(owner, pattern, childPattern);
             }
         } catch (ServiceException e) {
             ZimbraLog.imap.warn("LSUB failed", e);
@@ -2647,6 +2555,53 @@ public abstract class ImapHandler {
         sendNotifications(true, false);
         sendOK(tag, "LSUB completed");
         return true;
+    }
+
+    private List<String> listSubscriptions(String owner, Pattern pattern, Pattern childPattern)
+            throws ServiceException {
+        Map<SubscribedImapPath, Boolean> hits = new HashMap<>();
+        if (owner == null) {
+            addLocalSubscriptions(pattern, childPattern, hits);
+        }
+        addRemoteSubscriptions(owner, pattern, childPattern, hits);
+
+        List<String> subscriptions = new ArrayList<>(hits.size());
+        for (Entry<SubscribedImapPath, Boolean> hit : hits.entrySet()) {
+            String attrs = hit.getValue() ? "" : "\\NoSelect";
+            subscriptions.add("LSUB (" + attrs + ") \"/\" " + hit.getKey().asUtf7String());
+        }
+        return subscriptions;
+    }
+
+    private void addLocalSubscriptions(Pattern pattern, Pattern childPattern,
+            Map<SubscribedImapPath, Boolean> hits) throws ServiceException {
+        ImapMailboxStore mboxImap = credentials.getImapMailboxStore();
+        for (FolderStore folder : mboxImap.getFolderStore().getUserRootSubfolderHierarchy(getContext())) {
+            if (isChatsFolder(folder) || isRemoteFolder(folder) || !folder.isIMAPSubscribed()) {
+                continue;
+            }
+            checkSubscription(new SubscribedImapPath(
+                    new ImapPath(null, folder, credentials)), pattern, childPattern, hits);
+        }
+    }
+
+    private boolean isRemoteFolder(FolderStore folder) {
+        String fAcctId = folder.getFolderItemIdentifier().accountId;
+        return fAcctId != null && !fAcctId.equals(credentials.getAccountId());
+    }
+
+    private void addRemoteSubscriptions(String owner, Pattern pattern, Pattern childPattern,
+            Map<SubscribedImapPath, Boolean> hits) throws ServiceException {
+        Set<String> remoteSubscriptions = credentials.listSubscriptions();
+        if (remoteSubscriptions == null) {
+            return;
+        }
+        for (String sub : remoteSubscriptions) {
+            ImapPath subscribed = new ImapPath(sub, credentials);
+            if ((owner == null) == (subscribed.getOwner() == null)) {
+                checkSubscription(new SubscribedImapPath(subscribed), pattern, childPattern, hits);
+            }
+        }
     }
 
     /**
@@ -2919,7 +2874,7 @@ public abstract class ImapHandler {
         for (Tag ltag : ltags) {
             try {
                 // notification will update mTags hash
-                ltag.getMailbox().delete(getContext(), ltag.getId(), ltag.getType(), null);
+                new MailboxItems(ltag.getMailbox()).delete(getContext(), ltag.getId(), ltag.getType(), null);
             } catch (ServiceException e) {
                 ZimbraLog.imap.warn("failed to delete tag: " + ltag.getName(), e);
             }
@@ -3090,8 +3045,7 @@ public abstract class ImapHandler {
 
             // and update the folder appropriately, if necessary
             if (newRights != oldRights) {
-                MailboxStore mboxStore = path.getOwnerMailbox();
-                mboxStore.modifyFolderGrant(getContext(), folderStore, GrantGranteeType.fromByte(grantee.type),
+                path.getOwnerImapMailboxStore().getFolderStore().modifyFolderGrant(getContext(), folderStore, GrantGranteeType.fromByte(grantee.type),
                         grantee.id, ACL.rightsToString(newRights), null);
             }
         } catch (ServiceException e) {
@@ -3134,13 +3088,14 @@ public abstract class ImapHandler {
             }
 
             // and revoke the permissions appropriately
-            MailboxStore mboxStore = path.getOwnerMailbox();
+            ImapMailboxStore mboxStoreImap = path.getOwnerImapMailboxStore();
+            MailboxStore mboxStore = mboxStoreImap == null ? null : mboxStoreImap.getMailboxStore();
             if (mboxStore != null) {
                 FolderStore folder = path.getFolder();
                 if (!folder.getACLGrants().isEmpty()) {
-                    mboxStore.modifyFolderRevokeGrant(getContext(), folder.getFolderIdAsString(), grantee.id);
+                    mboxStoreImap.getFolderStore().modifyFolderRevokeGrant(getContext(), folder.getFolderIdAsString(), grantee.id);
                     if (grantee.id == GuestAccount.GUID_AUTHUSER) {
-                        mboxStore.modifyFolderRevokeGrant(
+                        mboxStoreImap.getFolderStore().modifyFolderRevokeGrant(
                                 getContext(), folder.getFolderIdAsString(), GuestAccount.GUID_PUBLIC);
                     }
                 }
@@ -3450,12 +3405,12 @@ public abstract class ImapHandler {
             if (ids.size() >= (i == max ? 1 : SUGGESTED_DELETE_BATCH_SIZE)) {
                 List<Integer> nonExistingItems = new ArrayList<>();
                 ZimbraLog.imap.debug("  ** deleting: %s", ids);
-                selectedMailbox.delete(getContext(), ids, nonExistingItems);
+                ImapMailboxStore.get(selectedMailbox).getItemStore().delete(getContext(), ids, nonExistingItems);
                 ids.clear();
                 for (Integer itemId : nonExistingItems) {
                     i4msg = i4folder.getById(itemId);
                     if (i4msg != null) {
-                        i4msg.setExpunged(true);
+                        i4msg.setExpunged();
                     }
                 }
                 nonExistingItems.clear();
@@ -3469,7 +3424,7 @@ public abstract class ImapHandler {
             }
         }
         if (changed) {
-            selectedMailbox.resetRecentMessageCount(getContext());
+            ImapMailboxStore.get(selectedMailbox).getImapStore().resetRecentMessageCount(getContext());
         }
         return changed;
     }
@@ -3657,7 +3612,7 @@ public abstract class ImapHandler {
             mbox.unlock();
         }
 
-        ZimbraSearchParams params = mbox.createSearchParams(search);
+        ZimbraSearchParams params = i4folder.getImapMailboxStore().getImapStore().createSearchParams(search);
         params.setIncludeTagDeleted(true);
         params.setMailItemTypes(MailItem.Type.toCommon(i4folder.getTypeConstraint()));
         params.setZimbraSortBy(sort.toZimbraSortBy());
@@ -3665,7 +3620,7 @@ public abstract class ImapHandler {
         params.setPrefetch(false);
         params.setZimbraFetchMode(fetch.toZimbraFetchMode());
         params.setTimeZone(tz);
-        return mbox.searchImap(getContext(), params);
+        return i4folder.getImapMailboxStore().getImapStore().searchImap(getContext(), params);
     }
 
     private boolean doTHREAD(String tag, ImapSearch i4search, boolean byUID)
@@ -3754,12 +3709,12 @@ public abstract class ImapHandler {
     protected boolean doFETCH(String tag, String sequenceSet, int attributes, List<ImapPartSpecifier> parts,
             boolean byUID, int changedSince) throws IOException, ImapException {
         checkCommandThrottle(new FetchCommand(sequenceSet, attributes, parts));
-        return fetch(tag, sequenceSet, attributes, parts, byUID, changedSince, true);
+        return fetch(tag, sequenceSet, attributes, parts, byUID, changedSince);
     }
 
     private boolean fetch(String tag, String sequenceSet, int attributes, List<ImapPartSpecifier> parts,
-            boolean byUID, int changedSince, boolean standalone) throws IOException, ImapException {
-        return fetch(tag, sequenceSet, attributes, parts, byUID, changedSince, standalone,
+            boolean byUID, int changedSince) throws IOException, ImapException {
+        return fetch(tag, sequenceSet, attributes, parts, byUID, changedSince, true,
                 false /* allowOutOfRangeMsgSeq */);
     }
 
@@ -3831,7 +3786,7 @@ public abstract class ImapHandler {
                 highwater = i4folder.getCurrentMODSEQ();
             } catch (ServiceException e) { }
             if (highwater > changedSince) {
-                String vanished = i4folder.invertSubsequence(sequenceSet, true, i4set);
+                String vanished = i4folder.invertSubsequence(sequenceSet, i4set);
                 if (!vanished.isEmpty()) {
                     sendUntagged("VANISHED (EARLIER) " + vanished);
                 }
@@ -3862,7 +3817,7 @@ public abstract class ImapHandler {
             try {
                 // get a list of all the messages modified since the checkpoint
                 ImapMessageSet modified = new ImapMessageSet();
-                for (int id : mbox.getIdsOfModifiedItemsInFolder(getContext(), changedSince, i4folder.getId())) {
+                for (int id : i4folder.getImapMailboxStore().getImapStore().getIdsOfModifiedItemsInFolder(getContext(), changedSince, i4folder.getId())) {
                     ImapMessage i4msg = i4folder.getById(id);
                     if (i4msg != null) {
                         modified.add(i4msg);
@@ -3912,7 +3867,7 @@ public abstract class ImapHandler {
                             String folderOwner = i4folder.getFolder().getFolderItemIdentifier().accountId;
                             ItemIdentifier iid = ItemIdentifier.fromAccountIdAndItemId(
                                     (folderOwner != null) ? folderOwner : mbox.getAccountId(), i4msg.msgId);
-                            item = mbox.getItemById(getContext(), iid, i4msg.getType().toCommon());
+                            item = i4folder.getImapMailboxStore().getItemStore().getItemById(getContext(), iid, MailItemType.MESSAGE);
                         } catch (NoSuchItemException nsie) {
                             // just in case we're out of sync, force this message back into sync
                             i4folder.markMessageExpunged(i4msg);
@@ -3983,7 +3938,7 @@ public abstract class ImapHandler {
                         String folderOwner = i4folder.getFolder().getFolderItemIdentifier().accountId;
                         ItemIdentifier iid = ItemIdentifier.fromAccountIdAndItemId(
                                 (folderOwner != null) ? folderOwner : mbox.getAccountId(), i4msg.msgId);
-                        mbox.flagItemAsRead(getContext(), iid, i4msg.getMailItemType());
+                        ImapMailboxStore.get(mbox).getTagStore().flagItemAsRead(getContext(), iid, MailItemType.MESSAGE);
                     }
                     ImapFolder.DirtyMessage unsolicited = i4folder.undirtyMessage(i4msg);
                     if ((attributes & FETCH_FLAGS) != 0 || unsolicited != null) {
@@ -4213,7 +4168,7 @@ public abstract class ImapHandler {
                     List<ItemIdentifier> itemIds = ItemIdentifier.fromAccountIdAndItemIds(
                                 (folderOwner != null) ? folderOwner : mbox.getAccountId(), idlist);
                     if (modseq >= 0) {
-                        List<ZimbraMailItem> items = mbox.getItemsById(getContext(), itemIds);
+                        List<ZimbraMailItem> items = ImapMailboxStore.get(mbox).getItemStore().getItemsById(getContext(), itemIds);
                         for (int idx = items.size() - 1; idx >= 0; idx--) {
                             ImapMessage i4msg = i4list.get(idx);
                             if (items.get(idx).getModifiedSequence() > modseq) {
@@ -4231,7 +4186,7 @@ public abstract class ImapHandler {
                         }
                         if (operation == StoreAction.REPLACE) {
                             // replace real tags and flags on all messages
-                            mbox.setTags(getContext(), itemIds, flags, tags);
+                            ImapMailboxStore.get(mbox).getTagStore().setTags(getContext(), itemIds, flags, tags);
                             // replace session tags on all messages
                             for (ImapMessage i4msg : i4list) {
                                 i4msg.setSessionFlags(sflags, i4folder);
@@ -4244,7 +4199,7 @@ public abstract class ImapHandler {
                                     if((i4flag.mBitmask & Flag.BITMASK_DELETED) > 0) {
                                         ZimbraLog.imap.info("IMAP client has flagged the item with id %d to be Deleted altertag", msg.msgId);
                                     }
-                                    mbox.alterTag(getContext(), itemIds, i4flag.mName, add);
+                                    ImapMailboxStore.get(mbox).getTagStore().alterTag(getContext(), itemIds, i4flag.mName, add);
                                 } else {
                                     // session tag; update one-by-one in memory only
                                     for (ImapMessage i4msg : i4list) {
@@ -4255,7 +4210,7 @@ public abstract class ImapHandler {
                             boolean add = operation == StoreAction.ADD;
                             //add (or remove) Tags
                             for (String tagName : tags) {
-                                mbox.alterTag(getContext(), itemIds, tagName, add);
+                                ImapMailboxStore.get(mbox).getTagStore().alterTag(getContext(), itemIds, tagName, add);
                             }
                         }
                     } finally {
@@ -4469,19 +4424,12 @@ public abstract class ImapHandler {
             List<Integer> copyUIDs) throws ServiceException {
         List<Integer> copyMsgUids;
         try {
-            MailItemType type = MailItemType.UNKNOWN;
             int[] mItemIds = new int[batch.size()];
             int counter  = 0;
             for (ImapMessage curMsg : batch) {
                 mItemIds[counter++] = curMsg.msgId;
-                if (counter == 1) {
-                    type = curMsg.getMailItemType();
-                } else if (curMsg.getMailItemType() != type) {
-                    type = MailItemType.UNKNOWN;
-                }
             }
-            // Can't use this across mailboxes as mItemIds is not mailbox aware
-            copyMsgUids = selectedImapMboxStore.imapCopy(getContext(), mItemIds, type, iidTarget.getId());
+            copyMsgUids = selectedImapMboxStore.imapCopy(getContext(), mItemIds, MailItemType.MESSAGE, iidTarget.getId());
         } catch (IOException e) {
             throw ServiceException.FAILURE("Caught IOException executing " + this, e);
         }
@@ -4503,8 +4451,7 @@ public abstract class ImapHandler {
         for (ImapMessage i4msg : batch) {
             identList.add(ItemIdentifier.fromAccountIdAndItemId(fromFolderId.accountId, i4msg.msgId));
         }
-        MailboxStore selectedStore = selectedImapMboxStore.getMailboxStore();
-        List<String>copyIds = selectedStore.copyItemAction(getContext(), targetIdentifier, identList);
+        List<String>copyIds = selectedImapMboxStore.getItemStore().copyItemAction(getContext(), targetIdentifier, identList);
         for (String copyId : copyIds) {
             if (copyId.isEmpty()) {
                 continue;
@@ -4616,7 +4563,7 @@ public abstract class ImapHandler {
     }
 
     protected void sendIdleUntagged() throws IOException {
-        sendUntagged("NOOP", true);
+        sendUntaggedAndFlush("NOOP");
     }
 
     protected void sendOK(String tag, String response) throws IOException {
@@ -4649,8 +4596,8 @@ public abstract class ImapHandler {
         sendResponse("*", response, false);
     }
 
-    protected void sendUntagged(String response, boolean flush) throws IOException {
-        sendResponse("*", response, flush);
+    protected void sendUntaggedAndFlush(String response) throws IOException {
+        sendResponse("*", response, true);
     }
 
     protected void sendContinuation(String response) throws IOException {
@@ -4658,7 +4605,7 @@ public abstract class ImapHandler {
     }
 
     protected void sendGreeting() throws IOException {
-        sendUntagged("OK " + config.getGreeting(), true);
+        sendUntaggedAndFlush("OK " + config.getGreeting());
     }
 
     protected void sendBYE() {
@@ -4667,7 +4614,7 @@ public abstract class ImapHandler {
 
     protected void sendBYE(String msg) {
         try {
-            sendUntagged("BYE " + msg, true);
+            sendUntaggedAndFlush("BYE " + msg);
         } catch (IOException e) {
         }
         goodbyeSent = true;
