@@ -8,7 +8,7 @@ package com.zimbra.cs.index;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.cs.db.DbSearch;
 import com.zimbra.cs.imap.ImapMessage;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.Contact;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
@@ -28,10 +28,6 @@ abstract class ZimbraQueryResultsImpl implements ZimbraQueryResults {
 
     private final int max;
 
-    LRUHashMap(int max) {
-      super(max, 0.75f, true);
-      this.max = max;
-    }
 
     LRUHashMap(int max, int size) {
       super(size, 0.75f, true);
@@ -110,7 +106,7 @@ abstract class ZimbraQueryResultsImpl implements ZimbraQueryResults {
   }
 
   protected CalendarItemHit getAppointmentHit(
-      Mailbox mbx, int id, CalendarItem cal, Object sortValue) {
+      Mailbox mbx, int id, Appointment cal, Object sortValue) {
     CalendarItemHit hit = calItemHits.get(id);
     if (hit == null) {
       hit = new CalendarItemHit(this, mbx, id, cal, sortValue);
@@ -147,7 +143,7 @@ abstract class ZimbraQueryResultsImpl implements ZimbraQueryResults {
    *     for all other kinds of result
    */
   static final boolean shouldAddDuplicateHits(MailItem.Type type) {
-    return (type == MailItem.Type.CHAT || type == MailItem.Type.MESSAGE);
+    return type == MailItem.Type.MESSAGE;
   }
 
   /**
@@ -177,7 +173,6 @@ abstract class ZimbraQueryResultsImpl implements ZimbraQueryResults {
 
     ZimbraHit result = null;
     switch (sr.getType()) {
-      case CHAT:
       case MESSAGE:
         if (doc != null) {
           result = getMessagePartHit(mbox, sr.getId(), (Message) item, doc, sr.getSortValue());
@@ -189,7 +184,7 @@ abstract class ZimbraQueryResultsImpl implements ZimbraQueryResults {
         result = getContactHit(mbox, sr.getId(), (Contact) item, sr.getSortValue());
         break;
       case APPOINTMENT:
-        result = getAppointmentHit(mbox, sr.getId(), (CalendarItem) item, sr.getSortValue());
+        result = getAppointmentHit(mbox, sr.getId(), (Appointment) item, sr.getSortValue());
         break;
       default:
         assert (false);

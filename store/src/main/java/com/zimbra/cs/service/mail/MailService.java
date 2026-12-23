@@ -6,17 +6,11 @@
 package com.zimbra.cs.service.mail;
 
 import com.zextras.carbonio.files.sdk.FilesInternalClient;
-import com.zextras.mailbox.smartlinks.FilesSmartLinksGenerator;
-import com.zextras.mailbox.tracking.PostHogTracking;
-import com.zextras.mailbox.tracking.Tracking;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.soap.MailConstants;
-import com.zimbra.cs.account.Provisioning;
-import com.zimbra.cs.httpclient.HttpClientFactory;
 import com.zimbra.cs.service.MailboxAttachmentService;
 import com.zimbra.soap.DocumentDispatcher;
 import com.zimbra.soap.DocumentService;
-import org.dom4j.QName;
 
 /**
  * @zm-service-description The Mail Service includes commands for managing mail and calendar
@@ -33,7 +27,6 @@ public class MailService implements DocumentService {
     dispatcher.registerHandler(MailConstants.NO_OP_REQUEST, new NoOp());
 
     // UUID generation
-    dispatcher.registerHandler(MailConstants.GENERATE_UUID_REQUEST, new GenerateUUID());
 
     // searching
     dispatcher.registerHandler(MailConstants.BROWSE_REQUEST, new Browse());
@@ -123,7 +116,6 @@ public class MailService implements DocumentService {
     dispatcher.registerHandler(MailConstants.MODIFY_CALENDAR_GROUP_REQUEST, new ModifyCalendarGroup());
     dispatcher.registerHandler(MailConstants.DELETE_CALENDAR_REQUEST, new DeleteCalendar());
     dispatcher.registerHandler(MailConstants.EMPTY_CALENDAR_TRASH_REQUEST, new EmptyCalendarTrash());
-    dispatcher.registerHandler(MailConstants.GET_APPT_SUMMARIES_REQUEST, new GetApptSummaries());
     dispatcher.registerHandler(MailConstants.GET_APPOINTMENT_REQUEST, new GetAppointment());
     dispatcher.registerHandler(MailConstants.SET_APPOINTMENT_REQUEST, new SetAppointment());
     dispatcher.registerHandler(MailConstants.CREATE_APPOINTMENT_REQUEST, new CreateAppointment());
@@ -133,16 +125,12 @@ public class MailService implements DocumentService {
     dispatcher.registerHandler(MailConstants.CANCEL_APPOINTMENT_REQUEST, new CancelAppointment());
     dispatcher.registerHandler(MailConstants.FORWARD_APPOINTMENT_REQUEST, new ForwardAppointment());
     dispatcher.registerHandler(
-        MailConstants.FORWARD_APPOINTMENT_INVITE_REQUEST, new ForwardAppointmentInvite());
-    dispatcher.registerHandler(
         MailConstants.ADD_APPOINTMENT_INVITE_REQUEST, new AddAppointmentInvite());
     dispatcher.registerHandler(MailConstants.COUNTER_APPOINTMENT_REQUEST, new CounterAppointment());
     dispatcher.registerHandler(
         MailConstants.DECLINE_COUNTER_APPOINTMENT_REQUEST, new DeclineCounterAppointment());
     dispatcher.registerHandler(MailConstants.IMPORT_APPOINTMENTS_REQUEST, new ImportAppointments());
 
-    dispatcher.registerHandler(
-        MailConstants.GET_CALITEM_SUMMARIES_REQUEST, new GetCalendarItemSummaries());
     //        dispatcher.registerHandler(GET_CALITEM_REQUEST, new GetCalendarItem());
     //        dispatcher.registerHandler(SET_CALITEM_REQUEST, new SetCalendarItem());
     //        dispatcher.registerHandler(CREATE_CALITEM_REQUEST, new CreateCalendarItem());
@@ -155,23 +143,11 @@ public class MailService implements DocumentService {
     dispatcher.registerHandler(MailConstants.ICAL_REPLY_REQUEST, new ICalReply());
     dispatcher.registerHandler(MailConstants.GET_FREE_BUSY_REQUEST, new GetFreeBusy());
     dispatcher.registerHandler(MailConstants.GET_WORKING_HOURS_REQUEST, new GetWorkingHours());
-    dispatcher.registerHandler(MailConstants.GET_ICAL_REQUEST, new GetICal());
-    dispatcher.registerHandler(
-        MailConstants.ANNOUNCE_ORGANIZER_CHANGE_REQUEST, new AnnounceOrganizerChange());
     dispatcher.registerHandler(
         MailConstants.DISMISS_CALITEM_ALARM_REQUEST, new DismissCalendarItemAlarm());
     dispatcher.registerHandler(
         MailConstants.SNOOZE_CALITEM_ALARM_REQUEST, new SnoozeCalendarItemAlarm());
     dispatcher.registerHandler(MailConstants.GET_MINI_CAL_REQUEST, new GetMiniCal());
-    dispatcher.registerHandler(MailConstants.GET_RECUR_REQUEST, new GetRecur());
-    dispatcher.registerHandler(MailConstants.EXPAND_RECUR_REQUEST, new ExpandRecur());
-    dispatcher.registerHandler(
-        MailConstants.CHECK_RECUR_CONFLICTS_REQUEST, new CheckRecurConflicts());
-
-    // spell check
-    dispatcher.registerHandler(MailConstants.CHECK_SPELLING_REQUEST, new CheckSpelling());
-    dispatcher.registerHandler(
-        MailConstants.GET_SPELL_DICTIONARIES_REQUEST, new GetSpellDictionaries());
 
     // data source
     dispatcher.registerHandler(MailConstants.GET_DATA_SOURCES_REQUEST, new GetDataSources());
@@ -190,10 +166,6 @@ public class MailService implements DocumentService {
     dispatcher.registerHandler(MailConstants.DESTROY_WAIT_SET_REQUEST, new DestroyWaitSet());
 
     // Account ACL
-    dispatcher.registerHandler(MailConstants.GET_PERMISSION_REQUEST, new GetPermission());
-    dispatcher.registerHandler(MailConstants.CHECK_PERMISSION_REQUEST, new CheckPermission());
-    dispatcher.registerHandler(MailConstants.GRANT_PERMISSION_REQUEST, new GrantPermission());
-    dispatcher.registerHandler(MailConstants.REVOKE_PERMISSION_REQUEST, new RevokePermission());
 
     // folder ACl
     dispatcher.registerHandler(
@@ -201,7 +173,6 @@ public class MailService implements DocumentService {
 
     dispatcher.registerHandler(MailConstants.AUTO_COMPLETE_REQUEST, new AutoComplete());
     dispatcher.registerHandler(MailConstants.FULL_AUTO_COMPLETE_REQUEST, new FullAutoComplete());
-    dispatcher.registerHandler(MailConstants.RANKING_ACTION_REQUEST, new RankingAction());
 
     // share
     dispatcher.registerHandler(
@@ -242,20 +213,6 @@ public class MailService implements DocumentService {
     dispatcher.registerHandler(
         MailConstants.COPY_TO_DRIVE_REQUEST, new CopyToFiles(filesCopyHandler));
 
-    dispatcher.registerHandler(
-        QName.get("CreateSmartLinksRequest", MailConstants.NAMESPACE),
-        new CreateSmartLinks(
-            getProvisioning(),
-            new FilesSmartLinksGenerator(getFilesClient(), filesCopyHandler),
-            getTracking()));
-  }
-
-  protected Provisioning getProvisioning() {
-    return Provisioning.getInstance();
-  }
-
-  protected Tracking getTracking() {
-    return new PostHogTracking("https://eu.posthog.com", new HttpClientFactory());
   }
 
   protected FilesInternalClient getFilesClient() {

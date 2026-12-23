@@ -4,6 +4,7 @@
 
 package com.zextras.mailbox.server;
 
+import com.zextras.db.Db;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.net.SocketFactories;
 import com.zimbra.common.util.ZimbraLog;
@@ -24,9 +25,13 @@ import org.eclipse.jetty.server.Server;
 public class MailboxServer {
 
   private final Server server;
+  private final Db db;
+  private final MailboxServerHooks hooks;
 
-	MailboxServer(Server server) {
+	MailboxServer(Server server, Db db, MailboxServerHooks hooks) {
 		this.server = server;
+		this.db = db;
+		this.hooks = hooks;
 	}
 
 	public static class InstantiationException extends Exception {
@@ -55,7 +60,9 @@ public class MailboxServer {
   public void start() throws Exception {
     ZimbraLog.misc.info("Starting mailbox server");
     initDependencies(); // old FirstServlet#init
-    Zimbra.startup();
+    hooks.beforeStartup();
+    Zimbra.startup(db);
+    hooks.beforeServing();
     server.start();
     com.zextras.carbonio.systemd.SystemdNotify.ready("mailbox ready");
     ZimbraLog.misc.info("Mailbox server started");
@@ -64,6 +71,7 @@ public class MailboxServer {
   public void stop() {
     try {
       if (server != null) server.stop();
+      hooks.beforeShutdown();
       ZimbraLog.misc.info("Shutting down mailbox server");
       Zimbra.shutdown();
       ZimbraLog.misc.info("Mailbox server shut down");

@@ -8,6 +8,7 @@ package com.zimbra.cs.mailbox.calendar;
 import com.google.common.annotations.VisibleForTesting;
 import com.zimbra.common.account.Key;
 import com.zimbra.common.account.Key.AccountBy;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.util.SignatureUtil;
 import com.zimbra.common.account.ZAttrProvisioning;
 import com.zimbra.common.calendar.Attach;
@@ -36,7 +37,6 @@ import com.zimbra.cs.account.CalendarResource;
 import com.zimbra.cs.account.Identity;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.account.Signature;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.MailSender;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
@@ -162,53 +162,6 @@ public class CalendarMailSender {
     else return prefix + subject;
   }
 
-  public static MimeMessage createOrganizerChangeMessage(
-      Account fromAccount,
-      Account authAccount,
-      boolean asAdmin,
-      CalendarItem calItem,
-      Invite inv,
-      List<Address> rcpts)
-      throws ServiceException {
-    ZOrganizer organizer = inv.getOrganizer();
-    assert (organizer != null);
-    boolean onBehalfOf = organizer.hasSentBy();
-    String senderAddr = onBehalfOf ? organizer.getSentBy() : organizer.getAddress();
-
-    Locale locale = fromAccount.getLocale();
-
-    boolean hidePrivate = !calItem.isPublic() && !calItem.allowPrivateAccess(authAccount, asAdmin);
-    String subject;
-    if (hidePrivate) {
-      subject = L10nUtil.getMessage(MsgKey.calendarSubjectWithheld, locale);
-    } else {
-      subject = inv.getName();
-    }
-    StringBuilder sb = new StringBuilder("Organizer has been changed to " + fromAccount.getName());
-    sb.append("\r\n\r\n");
-
-    if (!hidePrivate) {
-      MimeMessage mmInv = inv.getMimeMessage();
-      if (mmInv != null) {
-        attachInviteSummary(sb, inv, mmInv, locale);
-      }
-    }
-
-    ZVCalendar iCal = inv.newToICalendar(true);
-
-    Address from = AccountUtil.getFriendlyEmailAddress(fromAccount);
-    Address sender = null;
-    if (onBehalfOf) {
-      try {
-        sender = new JavaMailInternetAddress(senderAddr);
-      } catch (AddressException e) {
-        throw MailServiceException.ADDRESS_PARSE_ERROR(e);
-      }
-    }
-    return createCalendarMessage(
-        authAccount, from, sender, rcpts, subject, sb.toString(), null, inv.getUid(), iCal);
-  }
-
   public static MimeMessage createDefaultReply(
       Account fromAccount,
       String fromIdentityId,
@@ -216,7 +169,7 @@ public class CalendarMailSender {
       String authIdentityId,
       boolean asAdmin,
       boolean onBehalfOf,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       MimeMessage mmInv,
       String replySubject,
@@ -249,7 +202,7 @@ public class CalendarMailSender {
       String authIdentityId,
       boolean asAdmin,
       boolean onBehalfOf,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       MimeMessage mmInv,
       String replySubject,
@@ -445,7 +398,7 @@ public class CalendarMailSender {
       boolean asAdmin,
       boolean onBehalfOf,
       List<Address> toAddrs,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       String text,
       ZVCalendar iCal)
@@ -1373,14 +1326,14 @@ public class CalendarMailSender {
       Verb verb,
       boolean partialAccept,
       String additionalMsgBody,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       Invite[] replies,
       MimeMessage mmInv,
       boolean addSignature)
       throws ServiceException {
     boolean onBehalfOf = false;
-    Account acct = mbox.getAccount();
+    Account acct = Provisioning.getInstance().getAccountByMailbox(mbox);
     Account authAcct = acct;
     if (octxt != null) {
       Account authuser = octxt.getAuthenticatedUser();
@@ -1511,21 +1464,20 @@ public class CalendarMailSender {
   }
 
   public static void sendResourceAutoReply(
-      final OperationContext octxt,
       final Mailbox mbox,
       final boolean saveToSent,
       Verb verb,
       boolean partialAccept,
       String additionalMsgBody,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       Invite[] replies,
       MimeMessage mmInv)
       throws ServiceException {
-    Identity iden = getTargetedIdentity(mbox.getAccount(), inv);
+    Identity iden = getTargetedIdentity(Provisioning.getInstance().getAccountByMailbox(mbox), inv);
     final MimeMessage mm =
         createResourceAutoReply(
-            octxt,
+            null,
             iden.getId(),
             iden.getId(),
             mbox,
@@ -1547,7 +1499,7 @@ public class CalendarMailSender {
           try {
             MailSender mailSender = getCalendarMailSender(mbox).setSendPartial(true);
             mailSender.sendMimeMessage(
-                octxt,
+                null,
                 mbox,
                 saveToSent,
                 mm,

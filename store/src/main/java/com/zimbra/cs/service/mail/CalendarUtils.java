@@ -38,11 +38,13 @@ import com.zimbra.cs.gal.GalGroup;
 import com.zimbra.cs.gal.GalGroupMembers;
 import com.zimbra.cs.index.SortBy;
 import com.zimbra.cs.ldap.LdapUtil;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.ReplyInfo;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxItems;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.calendar.Alarm;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
@@ -70,6 +72,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import com.zimbra.cs.mailbox.Appointment.ReplyInfo;
 
 public class CalendarUtils {
   // Start of Microsoft time
@@ -340,15 +343,10 @@ public class CalendarUtils {
     Invite sanitized =
         cancelInvite(
             account,
-            null,
-            false,
-            false,
             folder,
             cancel,
-            null,
             cancel.getAttendees(),
-            cancel.getRecurId(),
-            false);
+            cancel.getRecurId());
 
     sanitized.setInviteId(cancel.getMailItemId()); // zdsync
     sanitized.setDtStamp(cancel.getDTStamp()); // zdsync
@@ -407,7 +405,7 @@ public class CalendarUtils {
     // Get the existing invite to populate X-MS-OLK-ORIGINALSTART and X-MS-OLK-ORIGINALEND
     if (oldInvite == null) {
       Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(account);
-      CalendarItem calItem = mbox.getCalendarItemByUid(null, inv.getUid());
+      Appointment calItem = new MailboxCalendar(mbox).getCalendarItemByUid(null, inv.getUid());
       if (calItem != null) oldInvite = calItem.getInvite(inv.getRecurId());
     }
 
@@ -700,17 +698,6 @@ public class CalendarUtils {
     }
     if (inv != null && !inv.getTimeZoneMap().contains(zone)) inv.getTimeZoneMap().add(zone);
     return zone;
-  }
-
-  static Recurrence.IRecurrence parseRecur(
-      Element recurElt,
-      TimeZoneMap invTzMap,
-      ParsedDateTime dtStart,
-      ParsedDateTime dtEnd,
-      ParsedDuration dur,
-      RecurId recurId)
-      throws ServiceException {
-    return parseRecur(recurElt, invTzMap, dtStart, dtEnd, dur, recurId, false);
   }
 
   static Recurrence.IRecurrence parseRecur(
@@ -1408,7 +1395,7 @@ public class CalendarUtils {
       Account senderAcct,
       boolean asAdmin,
       boolean onBehalfOf,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       String comment,
       List<ZAttendee> forAttendees)
@@ -1422,7 +1409,7 @@ public class CalendarUtils {
       Account senderAcct,
       boolean asAdmin,
       boolean onBehalfOf,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       String comment)
       throws ServiceException {
@@ -1434,7 +1421,7 @@ public class CalendarUtils {
       Account senderAcct,
       boolean asAdmin,
       boolean onBehalfOf,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       String comment,
       RecurId recurId)
@@ -1471,7 +1458,7 @@ public class CalendarUtils {
       Account senderAcct,
       boolean asAdmin,
       boolean onBehalfOf,
-      CalendarItem calItem,
+      Appointment calItem,
       Invite inv,
       String comment,
       List<ZAttendee> forAttendees,
@@ -1492,27 +1479,22 @@ public class CalendarUtils {
 
   private static Invite cancelInvite(
       Account acct,
-      Account senderAcct,
-      boolean asAdmin,
-      boolean onBehalfOf,
       Folder folder,
       Invite inv,
-      String comment,
       List<ZAttendee> forAttendees,
-      RecurId recurId,
-      boolean incrementSeq)
+      RecurId recurId)
       throws ServiceException {
-    boolean allowPrivateAccess = CalendarItem.allowPrivateAccess(folder, senderAcct, asAdmin);
+    boolean allowPrivateAccess = Appointment.allowPrivateAccess(folder, null, false);
     return cancelInvite(
         acct,
-        senderAcct,
+        null,
         allowPrivateAccess,
-        onBehalfOf,
+        false,
         inv,
-        comment,
+        null,
         forAttendees,
         recurId,
-        incrementSeq);
+        false);
   }
 
   private static Invite cancelInvite(
@@ -1592,7 +1574,7 @@ public class CalendarUtils {
       // Increment only if this account is the organizer.  If this
       // account is a non-organizer attendee, leave the sequence at
       // present value.  (bug 8465)
-      if (acct != null && inv.isOrganizer()) seq++;
+      if (inv.isOrganizer()) seq++;
     }
     cancel.setSeqNo(seq);
 
@@ -1614,7 +1596,7 @@ public class CalendarUtils {
    */
   public static void migrateAppointmentsAndTasks(Mailbox mbox) throws ServiceException {
     // get the list of folders.
-    List<Folder> folderList = mbox.getFolderList(null, SortBy.NONE);
+    List<Folder> folderList = new MailboxFolders(mbox).getFolderList(null, SortBy.NONE);
 
     for (Folder folder : folderList) {
       int targetId;
@@ -1623,7 +1605,7 @@ public class CalendarUtils {
 
       if (folder.getDefaultView() == MailItem.Type.APPOINTMENT) {
         idlist =
-            mbox.listCalendarItemsForRange(null, MailItem.Type.APPOINTMENT, -1, -1, folder.getId());
+            new MailboxCalendar(mbox).listCalendarItemsForRange(null, -1, -1, folder.getId());
         targetId = Mailbox.ID_FOLDER_CALENDAR;
         type = MailItem.Type.APPOINTMENT;
       } else {
@@ -1645,7 +1627,7 @@ public class CalendarUtils {
           items[i] = id;
           i++;
         }
-        mbox.move(null, items, type, targetId, null);
+        new MailboxItems(mbox).move(null, items, type, targetId, null);
       }
     }
   }

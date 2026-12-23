@@ -16,6 +16,7 @@ import com.google.common.base.MoreObjects;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.MailItem;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Tag;
@@ -50,9 +51,6 @@ public final class MessageHit extends ZimbraHit {
         document = doc;
     }
 
-    int getFolderId() throws ServiceException {
-        return getMessage().getFolderId();
-    }
 
     @Override
     public int getConversationId() throws ServiceException {
@@ -93,9 +91,6 @@ public final class MessageHit extends ZimbraHit {
         }
     }
 
-    public boolean isTagged(Tag tag) throws ServiceException {
-        return getMessage().isTagged(tag);
-    }
 
     @Override
     void setItem(MailItem item) {
@@ -118,7 +113,7 @@ public final class MessageHit extends ZimbraHit {
                     getMailbox().getId());
             int messageId = getItemId();
             try {
-                message = mbox.getMessageById(null, messageId);
+                message = new MailboxMail(mbox).getMessageById(null, messageId);
             } catch (ServiceException e) {
                 LOG.error("Failed to get message mbox=%d,id=%d", mbox.getId(), messageId, e);
                 throw e;
@@ -135,21 +130,6 @@ public final class MessageHit extends ZimbraHit {
         return cachedName;
     }
 
-    public long getDateHeader() throws ServiceException {
-        if (message == null && document != null) {
-            String dateStr = document.get(LuceneFields.L_SORT_DATE);
-            if (dateStr != null) {
-                try {
-                    return DateTools.stringToTime(dateStr);
-                } catch (ParseException e) {
-                    return 0;
-                }
-            } else {
-                return 0;
-            }
-        }
-        return getMessage().getDate();
-    }
 
     public String getSender() throws ServiceException {
         return new ParsedAddress(getMessage().getSender()).getSortString();

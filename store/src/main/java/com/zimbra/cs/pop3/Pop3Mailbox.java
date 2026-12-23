@@ -27,7 +27,11 @@ import com.zimbra.cs.ldap.LdapDateUtil;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxImap;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
 
@@ -61,7 +65,7 @@ final class Pop3Mailbox {
                         Collections.singleton(Mailbox.ID_FOLDER_INBOX);
             String dateConstraint = acct.getAttr(Provisioning.A_zimbraPrefPop3DownloadSince);
             Date popSince = dateConstraint == null ? null : LdapDateUtil.parseGeneralizedTime(dateConstraint);
-            messages = mbox.openPop3Folder(opContext, folderIds, popSince);
+            messages = new MailboxImap(mbox).openPop3Folder(opContext, folderIds, popSince);
             for (Pop3Message p3m : messages) {
                 totalSize += p3m.getSize();
             }
@@ -124,11 +128,11 @@ final class Pop3Mailbox {
         return p3m;
     }
 
-    private int parseInt(String s, String message) throws Pop3CmdException {
+    private int parseMsgNumber(String s) throws Pop3CmdException {
         try {
             return Integer.parseInt(s);
         } catch (NumberFormatException e) {
-            throw new Pop3CmdException(message);
+            throw new Pop3CmdException("unable to parse msg");
         }
     }
 
@@ -136,7 +140,7 @@ final class Pop3Mailbox {
      * Gets the undeleted Pop3Message for the specified msg number (external, starting at 1 index).
      */
     Pop3Message getPop3Msg(String msg) throws Pop3CmdException {
-        int index = parseInt(msg, "unable to parse msg");
+        int index = parseMsgNumber(msg);
         Pop3Message p3m = getMsg(index - 1);
         if (p3m.isDeleted())
             throw new Pop3CmdException("message is deleted");
@@ -149,7 +153,7 @@ final class Pop3Mailbox {
     Message getMessage(String msg) throws Pop3CmdException, ServiceException {
         Pop3Message p3m = getPop3Msg(msg);
         Mailbox mbox = MailboxManager.getInstance().getMailboxById(id);
-        return mbox.getMessageById(opContext, p3m.getId());
+        return new MailboxMail(mbox).getMessageById(opContext, p3m.getId());
     }
 
     /**
@@ -201,10 +205,10 @@ final class Pop3Mailbox {
                             break;
                         case trash: // Move DELE'ed messages to Trash, and flag them as POPED and READ.
                             updateFlags(mbox, p3msg.getId(), true, true);
-                            mbox.move(opContext, p3msg.getId(), MailItem.Type.MESSAGE, Mailbox.ID_FOLDER_TRASH);
+                            new MailboxItems(mbox).move(opContext, p3msg.getId(), MailItem.Type.MESSAGE, Mailbox.ID_FOLDER_TRASH);
                             break;
                         case delete: // Hard-delete DELE'ed messages.
-                            mbox.delete(opContext, p3msg.getId(), MailItem.Type.MESSAGE);
+                            new MailboxItems(mbox).delete(opContext, p3msg.getId(), MailItem.Type.MESSAGE);
                             break;
                         default:
                             assert false : deleteOption;
@@ -243,7 +247,7 @@ final class Pop3Mailbox {
     }
 
     private void updateFlags(Mailbox mbox, int msgId, boolean poped, boolean read) throws ServiceException {
-        Message message = mbox.getMessageById(opContext, msgId);
+        Message message = new MailboxMail(mbox).getMessageById(opContext, msgId);
         int flags = message.getFlagBitmask();
         if (poped) {
             flags |= Flag.BITMASK_POPPED; // set POPPED
@@ -251,7 +255,7 @@ final class Pop3Mailbox {
         if (read) {
             flags &= ~Flag.BITMASK_UNREAD; // unset UNREAD
         }
-        mbox.setTags(opContext, msgId, MailItem.Type.MESSAGE, flags, MailItem.TAG_UNCHANGED);
+        new MailboxTags(mbox).setTags(opContext, msgId, MailItem.Type.MESSAGE, flags, MailItem.TAG_UNCHANGED);
     }
 
 }

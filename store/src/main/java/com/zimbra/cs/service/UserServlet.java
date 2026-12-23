@@ -8,6 +8,7 @@ package com.zimbra.cs.service;
 import com.zextras.mailbox.audit.SizeTrackingHttpServletResponse;
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxFolders;
 import com.zimbra.common.account.Key.AccountBy;
 import com.zimbra.common.auth.ZAuthToken;
 import com.zimbra.common.httpclient.HttpClientUtil;
@@ -38,6 +39,7 @@ import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.MailServiceException.NoSuchItemException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -238,31 +240,6 @@ public class UserServlet extends ZimbraServlet {
 
   protected static final String MSGPAGE_BLOCK = "errorpage.attachment.blocked";
 
-  // used in restCalendar
-  public static final String QP_ACTION = "action";
-  public static final String QP_BODYPART = "bodypart";
-  public static final String QP_COLOR = "color";
-  public static final String QP_DATE = "date";
-  public static final String QP_EX_COMP_NUM = "exCompNum";
-  public static final String QP_EX_INV_ID = "exInvId";
-  public static final String QP_FOLDER_IDS = "folderIds";
-  public static final String QP_IM_ID = "im_id";
-  public static final String QP_IM_PART = "im_part";
-  public static final String QP_IM_XIM = "im_xim";
-  public static final String QP_INST_DURATION = "instDuration";
-  public static final String QP_INST_START_TIME = "instStartTime";
-  public static final String QP_INV_COMP_NUM = "invCompNum";
-  public static final String QP_INV_ID = "invId";
-  public static final String QP_NOTOOLBAR = "notoolbar";
-  public static final String QP_NUMDAYS = "numdays";
-  public static final String QP_PSTAT = "pstat";
-  public static final String QP_REFRESH = "refresh";
-  public static final String QP_SKIN = "skin";
-  public static final String QP_SQ = "sq";
-  public static final String QP_TZ = "tz";
-  public static final String QP_USE_INSTANCE = "useInstance";
-  public static final String QP_XIM = "xim";
-
   public static final Log log = LogFactory.getLog(UserServlet.class);
 
   /** Returns the REST URL for the account. */
@@ -272,7 +249,8 @@ public class UserServlet extends ZimbraServlet {
 
   /** Returns the REST URL for the mail item. */
   public static String getRestUrl(MailItem item) throws ServiceException {
-    Account acct = item.getMailbox().getAccount();
+    Mailbox mailbox = item.getMailbox();
+    Account acct = Provisioning.getInstance().getAccountByMailbox(mailbox);
     return getRestUrl(acct) + HttpUtil.urlEscape(item.getPath());
   }
 
@@ -470,7 +448,7 @@ public class UserServlet extends ZimbraServlet {
         return null;
       }
       // Get the folder from the mailbox
-      Folder folder = mailbox.getFolderById(octxt, mpt.getRemoteId());
+      Folder folder = new MailboxFolders(mailbox).getFolderById(octxt, mpt.getRemoteId());
       if (folder == null) {
         return null;
       }
@@ -490,7 +468,7 @@ public class UserServlet extends ZimbraServlet {
       }
 
       // Get an instance of their folder so we can build the path correctly
-      ZFolder folder = zmbx.getFolderById(mpt.getTarget().toString(authToken.getAccount().getId()));
+      ZFolder folder = new ZMailboxFolders(zmbx).getFolderById(mpt.getTarget().toString(authToken.getAccount().getId()));
       // if for some reason we can't find the folder, return null
       if (folder == null) {
         return null;
@@ -558,15 +536,6 @@ public class UserServlet extends ZimbraServlet {
         }
         context.target = item; /* imap_id resolution needs this. */
       }
-    }
-
-    if (FormatType.FREE_BUSY.equals(context.format)) {
-      /* Always reference Calendar.  This is the fallback for non-existent paths, thus, could harvest
-       * emails by asking for freebusy against, say the Drafts folder.  Without this change, the returned
-       * HTML would reference Drafts for valid emails and Calendar for invalid ones.
-       */
-      context.fakeTarget =
-          new UserServletContext.FakeFolder(context.accountPath, "/Calendar", "Calendar");
     }
 
     resolveFormatter(context);
@@ -679,7 +648,7 @@ public class UserServlet extends ZimbraServlet {
         folder =
             (context.target instanceof Folder
                 ? (Folder) context.target
-                : mbox.getFolderById(context.opContext, context.target.getFolderId()));
+                : new MailboxFolders(mbox).getFolderById(context.opContext, context.target.getFolderId()));
 
         if (context.target != folder) {
           if (filename == null) filename = context.target.getName();
@@ -974,16 +943,6 @@ public class UserServlet extends ZimbraServlet {
     }
   }
 
-  public static Pair<Header[], HttpInputStream> getRemoteResourceAsStream(
-      ZAuthToken authToken, ItemId iid, String extraPath) throws ServiceException, IOException {
-    Map<String, String> params = new HashMap<>();
-    params.put(QP_ID, iid.toString());
-    if (extraPath != null) params.put(QP_NAME, extraPath);
-    Account target = Provisioning.getInstance().getAccountById(iid.getAccountId());
-    String url = getRemoteUrl(target, null, params);
-    return getRemoteResourceAsStream(authToken, url);
-  }
-
   public static Pair<Integer, InputStream> getRemoteResourceAsStreamWithLength(
       ZAuthToken authToken, String url) throws ServiceException, IOException {
     HttpInputStream his = getRemoteResourceAsStream(authToken, url).getSecond();
@@ -1068,11 +1027,12 @@ public class UserServlet extends ZimbraServlet {
     try {
       ClassicHttpResponse response = HttpClientUtil.executeMethod(client, method);
       int statusCode = response.getCode();
-      if (statusCode == HttpStatus.SC_NOT_FOUND || statusCode == HttpStatus.SC_FORBIDDEN)
-        throw MailServiceException.NO_SUCH_ITEM(-1);
-      else if (statusCode != HttpStatus.SC_OK
+      if (statusCode != HttpStatus.SC_OK
           && statusCode != HttpStatus.SC_CREATED
-          && statusCode != HttpStatus.SC_NO_CONTENT)
+          && statusCode != HttpStatus.SC_NO_CONTENT) {
+        EntityUtils.consumeQuietly(response.getEntity());
+        if (statusCode == HttpStatus.SC_NOT_FOUND || statusCode == HttpStatus.SC_FORBIDDEN)
+          throw MailServiceException.NO_SUCH_ITEM(-1);
         throw ServiceException.RESOURCE_UNREACHABLE(
             response.getReasonPhrase(),
             null,
@@ -1080,6 +1040,7 @@ public class UserServlet extends ZimbraServlet {
                 HTTP_URL, url, ServiceException.Argument.Type.STR),
             new ServiceException.InternalArgument(
                 HTTP_STATUS_CODE, statusCode, ServiceException.Argument.Type.NUM));
+      }
 
       List<Header> headers = new ArrayList<>(Arrays.asList(response.getHeaders()));
       headers.add(new BasicHeader("X-Zimbra-Http-Status", "" + statusCode));

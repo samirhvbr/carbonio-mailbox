@@ -166,14 +166,6 @@ CheckDirectoryRequest
     Notes:
 
 ------------------------------
-CheckExchangeAuthRequest
-
-    Related rights:
-        checkExchangeAuthConfig
-
-    Notes:
-
-------------------------------
 CheckGalConfigRequest
 
     Related rights:
@@ -638,33 +630,6 @@ ExportAndDeleteItemsRequest
 
 
 ------------------------------
-FixCalendarEndTimeRequest
-
-    Related rights:
-
-    Notes:
-        Only system admins are allowed.
-
-
-------------------------------
-FixCalendarPriorityRequest
-
-    Related rights:
-
-    Notes:
-        Only system admins are allowed.
-
-
-------------------------------
-FixCalendarTZRequest
-
-    Related rights:
-
-    Notes:
-        Only system admins are allowed.
-
-
-------------------------------
 FlushCacheRequest
 
     Related rights:
@@ -901,14 +866,6 @@ GetAllEffectiveRightsRequest
 
         If grantee to check for is a group, needs the checkRightGrp right
 
-
-------------------------------
-GetAllFreeBusyProvidersRequest
-
-    Related rights:
-        getAllFreeBusyProviders
-
-    Notes:
 
 ------------------------------
 GetAllLocalesRequest
@@ -1156,15 +1113,6 @@ GetEffectiveRightsRequest
         checkRightUsr
 
     Notes:
-
-------------------------------
-GetFreeBusyQueueInfoRequest
-
-    Related rights:
-
-    Notes:
-        Only system admins are allowed.
-
 
 ------------------------------
 GetGrantsRequest
@@ -1666,15 +1614,6 @@ PurgeAccountCalendarCacheRequest
 
 
 ------------------------------
-PurgeFreeBusyQueueRequest
-
-    Related rights:
-
-    Notes:
-        Only system admins are allowed.
-
-
-------------------------------
 PurgeMessagesRequest
 
     Related rights:
@@ -1684,19 +1623,6 @@ PurgeMessagesRequest
         If account ids are specified, needs effective purgeMessages right for
         each account. If account ids are not specified, the authed account has
         to be a system admin.
-
-
-------------------------------
-PushFreeBusyRequest
-
-    Related rights:
-        adminLoginAs
-        adminLoginCalendarResourceAs
-
-    Notes:
-        If the target is an account, need the adminLoginAs right; If the
-        target is a calendar resource, need the R_adminLoginCalendarResourceAs
-        right.
 
 
 ------------------------------

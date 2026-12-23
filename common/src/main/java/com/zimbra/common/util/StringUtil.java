@@ -13,99 +13,26 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
+import com.google.common.primitives.Shorts;
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.Multimap;
-import com.zimbra.common.mime.MimeConstants;
-import com.zimbra.common.service.ServiceException;
 
 /**
  * @author schemers
  */
 public class StringUtil {
-
-    /** A user-friendly version of {@link String#equals(Object)} that handles
-     *  one or both nulls easily. */
-    public static boolean equal(String s1, String s2) {
-        if (s1 == null || s2 == null) {
-            return s1 == s2;
-        }
-        return s1.equals(s2);
-    }
-
-    /** A user-friendly version of {@link String#equalsIgnoreCase(String)}
-     *  that handles one or both nulls easily. */
-    public static boolean equalIgnoreCase(String s1, String s2) {
-        if (s1 == null || s2 == null) {
-            return s1 == s2;
-        }
-        return s1.equalsIgnoreCase(s2);
-    }
-
-    /** A user-friendly compareTo that handles one or both nulls easily.
-     * @return 0 if s1 and s2 are equal, value less than 0 if s1 is before s2,
-     *         or value greater than 0 if s1 is after s2; null is considered
-     *         to come before any non-null value */
-    public static int compareTo(String s1, String s2) {
-        if (s1 != null) {
-            if (s2 != null) {
-                return s1.compareTo(s2);
-            } else {
-                return 1;
-            }
-        } else {  // s1 == null
-            if (s2 != null) {
-                return -1;
-            } else {
-                return 0;
-            }
-        }
-    }
-
-    /** Compares two string ignoring case differences.
-     *
-     */
-    public static int compareToIgnoreCase(String s1, String s2) {
-        if (s1 != null) {
-            if (s2 != null) {
-                return s1.compareToIgnoreCase(s2);
-            } else {
-                return 1;
-            }
-        } else {  // s1 == null
-            if (s2 != null) {
-                return -1;
-            } else {
-                return 0;
-            }
-        }
-    }
-
-    public static int countOccurrences(String str, char c) {
-        if (str == null) {
-            return 0;
-        }
-
-        int count = 0;
-        for (int i = 0, len = str.length(); i < len; i++) {
-            if (str.charAt(i) == c) {
-                count++;
-            }
-        }
-        return count;
-    }
 
     /** Returns the first instance in {@code str} of any character in {@code
      *  values}, or {@code -1} if no characters from {@code values} appear in
@@ -427,51 +354,6 @@ public class StringUtil {
         }
     }
 
-    public static List<String> parseSieveStringList(String value) throws ServiceException {
-        List<String> result = new ArrayList<>();
-        if (value == null) {
-            return result;
-        }
-        value = value.trim();
-        if (value.isEmpty()) {
-            return result;
-        }
-
-        int i = 0;
-        boolean inStr = false;
-        boolean inList = false;
-        StringBuilder sb = null;
-        while (i < value.length()) {
-            char ch = value.charAt(i++);
-            if (inStr) {
-                if (ch == '"') {
-                    result.add(sb.toString());
-                    inStr = false;
-                } else {
-                    if (ch == '\\' && i < value.length())
-                        ch = value.charAt(i++);
-                    sb.append(ch);
-                }
-            } else {
-                if (ch == '"') {
-                    inStr = true;
-                    sb = new StringBuilder();
-                } else if (ch == '[' && !inList) {
-                    inList = true;
-                } else if (ch ==']' && inList) {
-                    inList = false;
-                } else if (!Character.isWhitespace(ch)) {
-                    throw ServiceException.INVALID_REQUEST("unable to parse string list: "+value, null);
-                }
-            }
-        }
-        if (inStr || inList) {
-            throw ServiceException.INVALID_REQUEST("unable to parse string list2: "+value, null);
-        }
-        return result;
-    }
-
-
     /**
      * split a line into array of Strings, using a shell-style syntax for tokenizing words.
      *
@@ -646,26 +528,14 @@ public class StringUtil {
      * Joins an array of <code>short</code>s, separated by a delimiter.
      */
     public static String join(String delimiter, short[] array) {
-        if (array == null) {
-            return null;
-        }
-
-        StringBuilder buf = new StringBuilder();
-
-        for (int i = 0; i < array.length; i++) {
-            buf.append(array[i]);
-            if (i + 1 < array.length) {
-                buf.append(delimiter);
-            }
-        }
-        return buf.toString();
+        return array == null ? null : Shorts.join(delimiter, array);
     }
 
     /**
      * Joins an array of objects, separated by a delimiter.
      */
     public static String join(String delimiter, Object[] array) {
-        return (array == null ? null : join(delimiter, array, 0, array.length));
+        return array == null ? null : joiner(delimiter).join(array);
     }
 
     public static String join(String delimiter, Object[] array, final int start, final int count) {
@@ -684,21 +554,11 @@ public class StringUtil {
     }
 
     public static String join(String delimiter, Iterable<? extends Object> array) {
-        if (array == null) {
-            return null;
-        }
+        return array == null ? null : joiner(delimiter).join(array);
+    }
 
-        boolean firstTime = true;
-        StringBuilder buf = new StringBuilder();
-        for (Object obj : array) {
-            if (firstTime) {
-                firstTime = false;
-            } else {
-                buf.append(delimiter);
-            }
-            buf.append(obj);
-        }
-        return buf.toString();
+    private static Joiner joiner(String delimiter) {
+        return Joiner.on(delimiter).useForNull("null");
     }
 
     /**
@@ -706,7 +566,7 @@ public class StringUtil {
      * length is <code>0</code>.
      */
     public static boolean isNullOrEmpty(String s) {
-        return s == null || s.isEmpty();
+        return Strings.isNullOrEmpty(s);
     }
 
     private static final String[] JS_CHAR_ENCODINGS = {
@@ -747,10 +607,6 @@ public class StringUtil {
         return (sb == null ? str : sb.append(str, last, i).toString());
     }
 
-    public static String jsEncodeKey(String key) {
-        return '"' + key + '"';
-    }
-
     //
     // HTML methods
     //
@@ -778,26 +634,6 @@ public class StringUtil {
             }
         }
         return result.toString();
-    }
-
-    /**
-     * Unescapes a string containing entity escapes to a string containing the actual Unicode characters
-     * corresponding to the escapes.
-     */
-    public static String unEscapeHtml(String text) {
-        if (text == null || text.length() == 0) {
-            return "";
-        }
-
-        String result = text;
-        result = result.replace("&lt;", "<");
-        result = result.replace("&gt;", ">");
-        result = result.replace("&amp;", "&");
-        result = result.replace("&quot;", "\"");
-        result = result.replace("&#034;", "\"");
-        result = result.replace("&#039;", "\'");
-
-        return result;
     }
 
     private static Set<String> sJavaReservedWords =
@@ -861,35 +697,6 @@ public class StringUtil {
         return sJavaReservedWords.contains(s);
     }
 
-    /**
-     * Escape (if needed) given identifer. Invalid characters are replaced with an "_".
-     * If the whole word is a Java Identifier, then it is suffixed with a "_".
-     * @param s identifier that potentially needs escaping
-     * @return escaped (if needed) identifier
-     */
-    public static String escapeJavaIdentifier(String s) {
-        if (isNullOrEmpty(s)) {
-            return s;
-        } else if (isJavaReservedWord(s)) {
-            return s + "_";
-        }
-
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            if (i == 0) {
-                result.append(Character.isJavaIdentifierStart(ch) ? ch : "_");
-            } else {
-                result.append(Character.isJavaIdentifierPart(ch) ? ch : "_");
-            }
-         }
-         return result.toString();
-    }
-
-    public static String capitalize(String s) {
-        return s.substring(0,1).toUpperCase() + s.substring(1);
-    }
-
     public static String enclose(String strToEnclose, char encloseWith) {
         return new StringBuilder().append(encloseWith).append(strToEnclose).append(encloseWith).toString();
     }
@@ -942,29 +749,6 @@ public class StringUtil {
         return replaceAll(s, "\r?\n", "\r\n");
     }
 
-    /** Replaces all non-printable-ASCII characters with their Java Unicode escape sequences. */
-    public static String escapeString(String string) {
-        if (Strings.isNullOrEmpty(string))
-            return string;
-
-        StringBuilder sb = new StringBuilder(string.length());
-        for (int index = 0, len = string.length(); index < len; index++) {
-            char c = string.charAt(index);
-            if (c >= 0x20 && c < 0x7F) {
-                sb.append(c);
-            } else if (c == '\t') {
-                sb.append("\\t");
-            } else if (c == '\r') {
-                sb.append("\\r");
-            } else if (c == '\n') {
-                sb.append("\\n");
-            } else {
-                sb.append(String.format("\\u%04x", (int) c));
-            }
-        }
-        return sb.toString();
-    }
-
     public static boolean isUUID(String value) {
         if (value.length() == 36 &&
             value.charAt(8) == '-' &&
@@ -973,10 +757,6 @@ public class StringUtil {
             value.charAt(23) == '-')
             return true;
         return false;
-    }
-
-    public static String nonNull(String s) {
-        return s == null ? "" : s;
     }
 
     public static String truncateIfRequired(String body, int maxBodyBytes) {

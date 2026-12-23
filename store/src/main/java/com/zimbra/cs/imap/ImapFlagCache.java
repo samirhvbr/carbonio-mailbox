@@ -13,15 +13,17 @@ import java.util.Map;
 
 import com.google.common.collect.Maps;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxTags;
 import com.zimbra.client.ZTag;
 import com.zimbra.common.mailbox.ZimbraTag;
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.Flag.FlagInfo;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.Tag;
+import org.apache.commons.lang3.ArrayUtils;
 
 public class ImapFlagCache implements Iterable<ImapFlagCache.ImapFlag>, java.io.Serializable {
     private static final long serialVersionUID = -8938341239505513246L;
@@ -40,34 +42,34 @@ public class ImapFlagCache implements Iterable<ImapFlagCache.ImapFlag>, java.io.
         static final boolean VISIBLE = true, HIDDEN = false;
 
         ImapFlag(Tag ltag) {
-            this(ltag.getName(), ltag, true);
+            this(ltag.getName(), ltag);
         }
 
         ImapFlag(ZTag ztag) {
-            this(ztag.getName(), ztag, true);
+            this(ztag.getName(), ztag);
         }
 
         ImapFlag(ZimbraTag ztag) {
-            this(ztag.getTagName(), ztag, true);
+            this(ztag.getTagName(), ztag);
         }
 
-        ImapFlag(String name, ZimbraTag ztag, boolean positive) {
+        ImapFlag(String name, ZimbraTag ztag) {
             mId   = ztag.getTagId();    mBitmask = 0;
             mName = ztag.getTagName();  mImapName  = normalize(name, mId);
-            mPositive = positive;    mPermanent = true;
+            mPositive = true;    mPermanent = true;
             mListed = VISIBLE;
         }
 
-        ImapFlag(String name, ZTag ztag, boolean positive) {
+        ImapFlag(String name, ZTag ztag) {
             mId   = Integer.parseInt(ztag.getId());    mBitmask = 0;
             mName = ztag.getName();  mImapName  = normalize(name, mId);
-            mPositive = positive;    mPermanent = true;
+            mPositive = true;    mPermanent = true;
             mListed = VISIBLE;
         }
-        ImapFlag(String name, Tag ltag, boolean positive) {
+        ImapFlag(String name, Tag ltag) {
             mId   = ltag.getId();    mBitmask   = ltag instanceof Flag ? ((Flag) ltag).toBitmask() : 0;
             mName = ltag.getName();  mImapName  = normalize(name, mId);
-            mPositive = positive;    mPermanent = true;
+            mPositive = true;    mPermanent = true;
             mListed = VISIBLE;
         }
 
@@ -104,7 +106,7 @@ public class ImapFlagCache implements Iterable<ImapFlagCache.ImapFlag>, java.io.
         boolean matches(ImapMessage i4msg) {
             if (mId > 0) {
                 String[] tags = i4msg.tags;
-                if (!ArrayUtil.isEmpty(tags)) {
+                if (!ArrayUtils.isEmpty(tags)) {
                     for (String tag : tags) {
                         if (mName.equals(tag)) {
                             return true;
@@ -135,7 +137,7 @@ public class ImapFlagCache implements Iterable<ImapFlagCache.ImapFlag>, java.io.
 
     ImapFlagCache(ZMailbox mbox) throws ServiceException {
         this();
-        for (ZTag ztag: mbox.getAllTags()) {
+        for (ZTag ztag: new ZMailboxTags(mbox).getAllTags()) {
             cache(new ImapFlag(ztag));
         }
     }
@@ -143,7 +145,7 @@ public class ImapFlagCache implements Iterable<ImapFlagCache.ImapFlag>, java.io.
     ImapFlagCache(Mailbox mbox, OperationContext octxt) throws ServiceException {
         this();
         try {
-            for (Tag ltag : mbox.getTagList(octxt)) {
+            for (Tag ltag : new MailboxTags(mbox).getTagList(octxt)) {
                 if (!(ltag instanceof Flag)) {
                     cache(new ImapFlag(ltag));
                 }
@@ -220,12 +222,7 @@ public class ImapFlagCache implements Iterable<ImapFlagCache.ImapFlag>, java.io.
         return null;
     }
 
-    void clear() {
-        mImapNames.clear();
-        mNames.clear();
-    }
-
-    @Override
+	@Override
     public Iterator<ImapFlag> iterator() {
         return mImapNames.values().iterator();
     }

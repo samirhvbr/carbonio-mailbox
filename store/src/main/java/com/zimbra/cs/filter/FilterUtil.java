@@ -8,16 +8,7 @@ package com.zimbra.cs.filter;
 import static com.zimbra.cs.filter.JsieveConfigMapHandler.CAPABILITY_VARIABLES;
 
 import java.io.IOException;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Date;
-import java.util.Enumeration;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,6 +29,7 @@ import com.google.common.collect.Sets;
 import com.sun.mail.smtp.SMTPMessage;
 import com.zimbra.client.ZFolder;
 import com.zimbra.client.ZMailbox;
+import com.zimbra.client.ZMailboxFolders;
 import com.zimbra.common.account.Key.AccountBy;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.mime.MimeConstants;
@@ -68,6 +60,8 @@ import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailSender;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -162,7 +156,7 @@ public final class FilterUtil {
                                     String folderPath, boolean noICal, int flags, String[] tags, int convId, OperationContext octxt)
     throws ServiceException {
         // Do initial lookup.
-        Pair<Folder, String> folderAndPath = mbox.getFolderByPathLongestMatch(
+        Pair<Folder, String> folderAndPath = new MailboxFolders(mbox).getFolderByPathLongestMatch(
             octxt, Mailbox.ID_FOLDER_USER_ROOT, folderPath);
         Folder folder = folderAndPath.getFirst();
         String remainingPath = folderAndPath.getSecond();
@@ -175,7 +169,7 @@ public final class FilterUtil {
             // Look up remote folder.
             String remoteAccountId = mountpoint.getOwnerId();
             ItemId id = mountpoint.getTarget();
-            ZFolder remoteFolder = remoteMbox.getFolderById(id.toString());
+            ZFolder remoteFolder = new ZMailboxFolders(remoteMbox).getFolderById(id.toString());
             if (remoteFolder != null) {
                 if (remainingPath != null) {
                     remoteFolder = remoteFolder.getSubFolderByPath(remainingPath);
@@ -208,12 +202,12 @@ public final class FilterUtil {
                 // Only part of the folder path matched.  Auto-create the remaining path.
                 ZimbraLog.filter.info("Could not find folder %s.  Automatically creating it.",
                     folderPath);
-                folder = mbox.createFolder(octxt, folderPath, new Folder.FolderOptions().setDefaultView(MailItem.Type.MESSAGE));
+                folder = new MailboxFolders(mbox).createFolder(octxt, folderPath, new Folder.FolderOptions().setDefaultView(MailItem.Type.MESSAGE));
             }
             try {
                 DeliveryOptions dopt = new DeliveryOptions().setFolderId(folder).setNoICal(noICal);
                 dopt.setFlags(flags).setTags(tags).setConversationId(convId).setRecipientEmail(recipient);
-                Message msg = mbox.addMessage(octxt, pm, dopt, context);
+                Message msg = new MailboxMail(mbox).addMessage(octxt, pm, dopt, context);
                 if (msg == null) {
                     return null;
                 } else {
@@ -238,7 +232,8 @@ public final class FilterUtil {
             authToken = AuthToken.getCsrfUnsecuredAuthToken(opCtxt.getAuthToken());
         }
         if (authToken == null) {
-            authToken = AuthProvider.getAuthToken(localMbox.getAccount());
+            authToken = AuthProvider.getAuthToken(
+                Provisioning.getInstance().getAccountByMailbox(localMbox));
         }
 
         // Get ZMailbox
@@ -268,7 +263,8 @@ public final class FilterUtil {
             if (!isMailLoop(sourceMbox, msg, new String[]{HEADER_FORWARDED})) {
                 outgoingMsg = new MimeMessage(msg);
                 Mime.recursiveRepairTransferEncoding(outgoingMsg);
-                outgoingMsg.addHeader(HEADER_FORWARDED, sourceMbox.getAccount().getName());
+                outgoingMsg.addHeader(HEADER_FORWARDED, Provisioning.getInstance()
+                    .getAccountByMailbox(sourceMbox).getName());
                 outgoingMsg.saveChanges();
             } else {
                 String error = String.format("Detected a mail loop for message %s.", Mime.getMessageID(msg));
@@ -292,7 +288,7 @@ public final class FilterUtil {
                     sender.setDsnNotifyOptions(MailSender.DsnNotifyOption.NEVER);
                 } else {
                     // Set envelope sender to the account name (bug 31309).
-                    Account account = sourceMbox.getAccount();
+                    Account account = Provisioning.getInstance().getAccountByMailbox(sourceMbox);
                     sender.setEnvelopeFrom(account.getName());
                 }
             } else {
@@ -340,7 +336,7 @@ public final class FilterUtil {
             return;
         }
 
-        Account account = mailbox.getAccount();
+        Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
         MimeMessage replyMsg = new Mime.FixedMimeMessage(JMSession.getSmtpSession(account));
         // add the forwarded header account names to detect the mail loop between accounts
         for (String headerFwdAccountName : Mime.getHeaders(mimeMessage, HEADER_FORWARDED)) {
@@ -390,7 +386,7 @@ public final class FilterUtil {
             throw ServiceException.FAILURE(error, null);
         }
 
-        Account account = mailbox.getAccount();
+        Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
         MimeMessage notification = new Mime.FixedMimeMessage(JMSession.getSmtpSession(account));
         // add the forwarded header account names to detect the mail loop between accounts
         for (String headerFwdAccountName : Mime.getHeaders(mimeMessage, HEADER_FORWARDED)) {
@@ -415,12 +411,15 @@ public final class FilterUtil {
                 Enumeration enumeration = mimeMessage.getAllHeaders();
                 while (enumeration.hasMoreElements()) {
                     Header header = (Header) enumeration.nextElement();
-                    if (StringUtil.equal(header.getName(), HEADER_FORWARDED)) {
+                    String s4 = header.getName();
+                    if (Objects.equals(s4, HEADER_FORWARDED)) {
                         continue;
                     }
 
-                    if (StringUtil.equal(header.getName(), HEADER_CONTENT_TYPE)
-                        || StringUtil.equal(header.getName(), HEADER_CONTENT_DISPOSITION))  {
+                    String s1 = header.getName();
+                    String s3 = header.getName();
+                    if (Objects.equals(s3, HEADER_CONTENT_TYPE)
+                        || Objects.equals(s1, HEADER_CONTENT_DISPOSITION))  {
                         // Zimbra Mime parser will add the correct Content Type if absent
                         continue;
                     }
@@ -434,7 +433,7 @@ public final class FilterUtil {
                     if ("Subject".equalsIgnoreCase(header)) {
                         copySubject = true;
                     }
-                    if (StringUtil.equal(header, HEADER_FORWARDED)) {
+                    if (Objects.equals(header, HEADER_FORWARDED)) {
                         continue;
                     }
                     String[] hdrVals = mimeMessage.getHeader(header);
@@ -494,7 +493,7 @@ public final class FilterUtil {
             }
         }
 
-        Account owner = mailbox.getAccount();
+        Account owner = Provisioning.getInstance().getAccountByMailbox(mailbox);
         Locale locale = owner.getLocale();
         String charset = owner.getPrefMailDefaultCharset();
         if (charset == null) {
@@ -558,7 +557,7 @@ public final class FilterUtil {
             throw ServiceException.FAILURE(error, null);
         }
 
-        Account account = mailbox.getAccount();
+        Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
         MimeMessage notification = new Mime.FixedMimeMessage(JMSession.getSmtpSession(account));
         MailSender mailSender = mailbox.getMailSender().setSaveToSent(false);
         mailSender.setRedirectMode(true);
@@ -643,7 +642,7 @@ public final class FilterUtil {
             // used by Sieve...
             // This MUST NOT be overridden by a "from" URI header, and any such
             // URI header MUST be ignored.
-            notification.addHeader("from", mailbox.getAccount().getMail());
+            notification.addHeader("from", Provisioning.getInstance().getAccountByMailbox(mailbox).getMail());
         }
 
         // Subject
@@ -737,7 +736,8 @@ public final class FilterUtil {
         if (bodyPart != null) {
             try {
                 vars.put("body",
-                         Mime.getStringContent(bodyPart.getMimePart(), mailbox.getAccount().getPrefMailDefaultCharset()));
+                         Mime.getStringContent(bodyPart.getMimePart(), Provisioning.getInstance()
+                             .getAccountByMailbox(mailbox).getPrefMailDefaultCharset()));
             } catch (IOException e) {
                 ZimbraLog.filter.warn("Error in reading text body", e);
             }
@@ -771,12 +771,12 @@ public final class FilterUtil {
      */
     private static boolean isMailLoop(Mailbox sourceMbox, MimeMessage msg, String[] checkHeaders)
     throws ServiceException {
-        String userName = sourceMbox.getAccount().getName();
+        String userName = Provisioning.getInstance().getAccountByMailbox(sourceMbox).getName();
         for (String header : checkHeaders) {
             if (HEADER_FORWARDED.equals(header)) {
                 String[] forwards = Mime.getHeaders(msg, HEADER_FORWARDED);
                 for (String forward : forwards) {
-                    if (StringUtil.equal(userName, forward)) {
+                    if (Objects.equals(userName, forward)) {
                         return true;
                     }
                 }

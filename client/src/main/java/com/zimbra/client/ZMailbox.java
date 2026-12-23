@@ -5,20 +5,7 @@
 
 package com.zimbra.client;
 
-import com.google.common.annotations.VisibleForTesting;
-import com.google.common.base.CharMatcher;
 import com.google.common.base.Joiner;
-import com.google.common.base.Strings;
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.Lists;
-import com.google.common.primitives.Ints;
-import com.zimbra.client.ZContactByPhoneCache.ContactPhone;
-import com.zimbra.client.ZFolder.Color;
-import com.zimbra.client.ZFolder.Flag;
-import com.zimbra.client.ZFolder.View;
-import com.zimbra.client.ZGrant.GranteeType;
-import com.zimbra.client.ZInvite.ZTimeZone;
-import com.zimbra.client.ZMailbox.ZOutgoingMessage.AttachedMessagePart;
 import com.zimbra.client.ZSearchParams.Cursor;
 import com.zimbra.client.event.ZCreateAppointmentEvent;
 import com.zimbra.client.event.ZCreateContactEvent;
@@ -43,22 +30,13 @@ import com.zimbra.client.event.ZModifySearchFolderEvent;
 import com.zimbra.client.event.ZModifyTagEvent;
 import com.zimbra.client.event.ZRefreshEvent;
 import com.zimbra.common.account.Key.AccountBy;
-import com.zimbra.common.account.Key.DataSourceBy;
 import com.zimbra.common.account.Key.IdentityBy;
 import com.zimbra.common.auth.ZAuthToken;
 import com.zimbra.common.httpclient.HttpClientUtil;
 import com.zimbra.common.httpclient.InputStreamRequestHttpRetryHandler;
 import com.zimbra.common.localconfig.LC;
-import com.zimbra.common.mailbox.ExistingParentFolderStoreAndUnmatchedPart;
-import com.zimbra.common.mailbox.FolderStore;
-import com.zimbra.common.mailbox.GrantGranteeType;
 import com.zimbra.common.mailbox.ItemIdentifier;
-import com.zimbra.common.mailbox.MailItemType;
 import com.zimbra.common.mailbox.MailboxStore;
-import com.zimbra.common.mailbox.OpContext;
-import com.zimbra.common.mailbox.ZimbraMailItem;
-import com.zimbra.common.mailbox.ZimbraQueryHitResults;
-import com.zimbra.common.mailbox.ZimbraSearchParams;
 import com.zimbra.common.net.SocketFactories;
 import com.zimbra.common.service.RemoteServiceException;
 import com.zimbra.common.service.ServiceException;
@@ -81,7 +59,6 @@ import com.zimbra.common.util.ByteUtil;
 import com.zimbra.common.util.Constants;
 import com.zimbra.common.util.ListUtil;
 import com.zimbra.common.util.MapUtil;
-import com.zimbra.common.util.Pair;
 import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.SystemUtil;
 import com.zimbra.common.util.ZimbraHttpConnectionManager;
@@ -90,125 +67,55 @@ import com.zimbra.common.zclient.ZClientException;
 import com.zimbra.soap.JaxbUtil;
 import com.zimbra.soap.account.message.AuthRequest;
 import com.zimbra.soap.account.message.AuthResponse;
-import com.zimbra.soap.account.message.ChangePasswordRequest;
-import com.zimbra.soap.account.message.ChangePasswordResponse;
 import com.zimbra.soap.account.message.EndSessionRequest;
 import com.zimbra.soap.account.message.GetIdentitiesRequest;
 import com.zimbra.soap.account.message.GetIdentitiesResponse;
 import com.zimbra.soap.account.message.GetInfoRequest;
 import com.zimbra.soap.account.message.GetInfoResponse;
-import com.zimbra.soap.account.message.GetShareInfoRequest;
-import com.zimbra.soap.account.message.GetShareInfoResponse;
 import com.zimbra.soap.account.message.GetSignaturesRequest;
 import com.zimbra.soap.account.message.GetSignaturesResponse;
 import com.zimbra.soap.account.type.AuthToken;
 import com.zimbra.soap.account.type.InfoSection;
 import com.zimbra.soap.base.SpecifyContact;
-import com.zimbra.soap.mail.message.BeginTrackingIMAPRequest;
-import com.zimbra.soap.mail.message.CheckSpellingRequest;
-import com.zimbra.soap.mail.message.CheckSpellingResponse;
 import com.zimbra.soap.mail.message.CreateContactRequest;
-import com.zimbra.soap.mail.message.CreateDataSourceRequest;
-import com.zimbra.soap.mail.message.CreateDataSourceResponse;
-import com.zimbra.soap.mail.message.CreateSearchFolderRequest;
-import com.zimbra.soap.mail.message.CreateSearchFolderResponse;
-import com.zimbra.soap.mail.message.DeleteDataSourceRequest;
 import com.zimbra.soap.mail.message.GetAppointmentRequest;
 import com.zimbra.soap.mail.message.GetAppointmentResponse;
-import com.zimbra.soap.mail.message.GetDataSourcesRequest;
-import com.zimbra.soap.mail.message.GetDataSourcesResponse;
 import com.zimbra.soap.mail.message.GetFilterRulesRequest;
 import com.zimbra.soap.mail.message.GetFilterRulesResponse;
 import com.zimbra.soap.mail.message.GetFolderRequest;
 import com.zimbra.soap.mail.message.GetFolderResponse;
-import com.zimbra.soap.mail.message.GetIMAPRecentCutoffRequest;
-import com.zimbra.soap.mail.message.GetIMAPRecentCutoffResponse;
-import com.zimbra.soap.mail.message.GetIMAPRecentRequest;
-import com.zimbra.soap.mail.message.GetIMAPRecentResponse;
 import com.zimbra.soap.mail.message.GetLastItemIdInMailboxRequest;
 import com.zimbra.soap.mail.message.GetLastItemIdInMailboxResponse;
-import com.zimbra.soap.mail.message.GetModifiedItemsIDsRequest;
-import com.zimbra.soap.mail.message.GetModifiedItemsIDsResponse;
 import com.zimbra.soap.mail.message.GetOutgoingFilterRulesRequest;
 import com.zimbra.soap.mail.message.GetOutgoingFilterRulesResponse;
-import com.zimbra.soap.mail.message.IMAPCopyRequest;
-import com.zimbra.soap.mail.message.IMAPCopyResponse;
-import com.zimbra.soap.mail.message.ImportContactsRequest;
-import com.zimbra.soap.mail.message.ImportContactsResponse;
-import com.zimbra.soap.mail.message.ImportDataRequest;
-import com.zimbra.soap.mail.message.ItemActionRequest;
-import com.zimbra.soap.mail.message.ItemActionResponse;
-import com.zimbra.soap.mail.message.ListIMAPSubscriptionsRequest;
-import com.zimbra.soap.mail.message.ListIMAPSubscriptionsResponse;
 import com.zimbra.soap.mail.message.ModifyContactRequest;
-import com.zimbra.soap.mail.message.ModifyDataSourceRequest;
 import com.zimbra.soap.mail.message.ModifyFilterRulesRequest;
 import com.zimbra.soap.mail.message.ModifyOutgoingFilterRulesRequest;
 import com.zimbra.soap.mail.message.NoOpRequest;
-import com.zimbra.soap.mail.message.OpenIMAPFolderRequest;
-import com.zimbra.soap.mail.message.OpenIMAPFolderResponse;
-import com.zimbra.soap.mail.message.RecordIMAPSessionRequest;
-import com.zimbra.soap.mail.message.RecordIMAPSessionResponse;
-import com.zimbra.soap.mail.message.ResetRecentMessageCountRequest;
-import com.zimbra.soap.mail.message.SaveIMAPSubscriptionsRequest;
-import com.zimbra.soap.mail.message.TestDataSourceRequest;
-import com.zimbra.soap.mail.message.TestDataSourceResponse;
-import com.zimbra.soap.mail.type.ActionResult;
-import com.zimbra.soap.mail.type.ActionSelector;
 import com.zimbra.soap.mail.type.CalendarItemInfo;
 import com.zimbra.soap.mail.type.ContactSpec;
-import com.zimbra.soap.mail.type.Content;
 import com.zimbra.soap.mail.type.Folder;
-import com.zimbra.soap.mail.type.GetFolderSpec;
-import com.zimbra.soap.mail.type.IMAPItemInfo;
-import com.zimbra.soap.mail.type.ImapCursorInfo;
-import com.zimbra.soap.mail.type.ImapMessageInfo;
-import com.zimbra.soap.mail.type.ImportContact;
 import com.zimbra.soap.mail.type.ModifyContactSpec;
 import com.zimbra.soap.mail.type.NewContactAttr;
 import com.zimbra.soap.mail.type.NewContactGroupMember;
-import com.zimbra.soap.mail.type.NewSearchFolderSpec;
-import com.zimbra.soap.mail.type.TestDataSource;
 import com.zimbra.soap.type.AccountSelector;
 import com.zimbra.soap.type.AccountWithModifications;
-import com.zimbra.soap.type.CalDataSource;
-import com.zimbra.soap.type.DataSource;
-import com.zimbra.soap.type.ImapDataSource;
-import com.zimbra.soap.type.Pop3DataSource;
-import com.zimbra.soap.type.RssDataSource;
 import com.zimbra.soap.type.SearchSortBy;
-import com.zimbra.soap.type.ShareInfo;
 import java.io.ByteArrayInputStream;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URLConnection;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Date;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.Map.Entry;
-import java.util.Set;
-import java.util.TimeZone;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.servlet.http.HttpServletResponse;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.client5.http.classic.HttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
@@ -219,24 +126,20 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
-import org.apache.hc.client5.http.entity.mime.ByteArrayBody;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.dom4j.QName;
-import org.json.JSONException;
 
-public class ZMailbox implements ToZJSONObject, MailboxStore {
+public class ZMailbox implements MailboxStore {
   public static final int MAX_NUM_CACHED_SEARCH_PAGERS = 5;
   public static final int MAX_NUM_CACHED_SEARCH_CONV_PAGERS = 5;
   public static final int MAX_NUM_CACHED_MESSAGES = LC.zmailbox_message_cachesize.intValue();
   public static final int MAX_NUM_CACHED_CONTACTS = 25;
   private static final int ADMIN_PORT = LC.zimbra_admin_service_port.intValue();
-  public static final String APPOINTMENT_IMPORT_TYPE_ICS = "ics";
 
   public static final String PATH_SEPARATOR = "/";
 
   public static final char PATH_SEPARATOR_CHAR = '/';
 
-  private static final int CALENDAR_FOLDER_ALL = -1;
   /* Generally set "accountId" explicitly when using another user's auth token, as don't have GetAccountInfo
    * capability which is what is normally used to get the account ID.  Note that not always set.
    */
@@ -245,34 +148,20 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   private String name = null;
   private String authName = null;
   private static final Pattern sAttachmentId = Pattern.compile("\\d+,'.*','(.*)'");
-  private static final Pattern sCOMMA = Pattern.compile(",");
-
-  /** include items in the Trash folder */
-  public static final String TC_INCLUDE_TRASH = "t";
-
-  /** include items in the Spam/Junk folder */
-  public static final String TC_INCLUDE_JUNK = "j";
-
-  /** include items in the Sent folder */
-  public static final String TC_INCLUDE_SENT = "s";
-
-  /** include items in any other folder */
-  public static final String TC_INCLUDE_OTHER = "o";
 
   public static final String CONTACT_IMPORT_TYPE_CSV = "csv";
 
-  private static Set<InfoSection> NOT_ZIMLETS =
+  private static final Set<InfoSection> NOT_ZIMLETS =
       Collections.unmodifiableSet(EnumSet.complementOf(EnumSet.of(InfoSection.zimlets)));
 
   private ZAuthToken mAuthToken;
   private String mCsrfToken;
-  private String mTrustedToken;
   private SoapHttpTransport mTransport;
   private SessionPreference mNotifyPreference;
-  private Map<String, ZTag> mNameToTag;
-  private ItemCache mItemCache;
+  Map<String, ZTag> mNameToTag;
+  ItemCache mItemCache;
   private ZGetInfoResult mGetInfoResult;
-  private ZFolder mUserRoot;
+  ZFolder mUserRoot;
   private ZSearchPagerCache mSearchPagerCache;
   private ZSearchPagerCache mSearchConvPagerCache;
   private ZApptSummaryCache mApptSummaryCache;
@@ -281,14 +170,10 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   private ZFilterRules incomingRules;
   private ZFilterRules outgoingRules;
   private ZAuthResult mAuthResult;
-  private String mClientIp;
-  private Element mVoiceStorePrincipal;
   private long mSize;
-  private boolean mNoTagCache;
   private boolean alwaysRefreshFolders;
-  private ZContactByPhoneCache mContactByPhoneCache;
   private final ZMailboxLock lock;
-  private LastChange lastChange = new LastChange();
+  private final LastChange lastChange = new LastChange();
   private NotificationFormat mNotificationFormat = NotificationFormat.DEFAULT;
   private String mCurWaitSetID = null;
 
@@ -298,58 +183,15 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     SocketFactories.registerProtocols();
   }
 
-  public static final class Fetch {
+  public record Fetch(String name) {
+
     public static final Fetch none = new Fetch("none");
-    public static final Fetch first = new Fetch("first");
-    public static final Fetch hits = new Fetch("hits");
-    public static final Fetch all = new Fetch("all");
-    public static final Fetch unread = new Fetch("unread");
-    public static final Fetch u1 = new Fetch("u1");
-    public static final Fetch first_msg = new Fetch("!");
-    public static final Fetch hits_or_first_msg = new Fetch("hits!");
-    public static final Fetch u_or_first_msg = new Fetch("u!");
-    public static final Fetch u1_or_first_msg = new Fetch("u1!");
+      public static final Fetch first = new Fetch("first");
+      public static final Fetch hits = new Fetch("hits");
+      public static final Fetch all = new Fetch("all");
+      public static final Fetch unread = new Fetch("unread");
+      public static final Fetch u1 = new Fetch("u1");
 
-    private final String name;
-
-    private static final Map<String, Fetch> MAP =
-        ImmutableMap.<String, Fetch>builder()
-            .put(none.name, none)
-            .put(first.name, first)
-            .put(unread.name, unread)
-            .put(u1.name, u1)
-            .put(hits.name, hits)
-            .put(all.name, all)
-            .put(first_msg.name, first_msg)
-            .put(hits_or_first_msg.name, hits_or_first_msg)
-            .put(u_or_first_msg.name, u_or_first_msg)
-            .put(u1_or_first_msg.name, u1_or_first_msg)
-            .build();
-
-    public Fetch(String name) {
-      this.name = name;
-    }
-
-    public static Fetch fromString(String s) throws ServiceException {
-      Fetch result = MAP.get(s);
-      if (result != null) {
-        return result;
-      } else {
-        String[] ids = s.split(",");
-        for (String id : ids) {
-          try {
-            Integer.parseInt(id);
-          } catch (NumberFormatException e) {
-            throw ZClientException.CLIENT_ERROR("invalid fetch: " + s, e);
-          }
-        }
-        return new Fetch(s);
-      }
-    }
-
-    public String name() {
-      return name;
-    }
   }
 
   public static final class LastChange {
@@ -373,9 +215,9 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
     @Override
     public String toString() {
-      StringBuilder sb = new StringBuilder("lastChangeId=").append(id).append(" since=");
-      sb.append(new SimpleDateFormat("HH:mm:ss.SSS").format(new Date(time)));
-      return sb.toString();
+			String sb = "lastChangeId=" + id + " since="
+					+ new SimpleDateFormat("HH:mm:ss.SSS").format(new Date(time));
+      return sb;
     }
   }
 
@@ -398,25 +240,17 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     private String mAccount;
     private AccountBy mAccountBy = AccountBy.name;
     private String mPassword;
-    private String mNewPassword;
     private ZAuthToken mAuthToken;
-    private String mVirtualHost;
     private String mUri;
-    private String mClientIp;
     private String mUserAgentName;
     private String mUserAgentVersion;
-    private String mOriginalUserAgent;
     private int mTimeout = -1;
-    private int mRetryCount = -1;
     private DebugListener mDebugListener;
     private HttpDebugListener mHttpDebugListener;
     private String mTargetAccount;
     private AccountBy mTargetAccountBy = AccountBy.name;
     private boolean mNoSession;
     private boolean mAuthAuthToken;
-    private ZEventHandler mHandler;
-    private List<String> mAttrs;
-    private List<String> mPrefs;
     private boolean mCsrfSupported; // Used by AuthRequest
     private Map<String, String> mCustomHeaders;
     private NotificationFormat notificationFormat =
@@ -425,14 +259,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
     public Options() {}
 
-    public Options(String account, AccountBy accountBy, String password, String uri) {
-      mAccount = account;
-      mAccountBy = accountBy;
-      mPassword = password;
-      setUri(uri);
-    }
-
-    // AP-TODO-7: retire
+		// AP-TODO-7: retire
     public Options(String authToken, String uri) {
       mAuthToken = new ZAuthToken(null, authToken, null);
       setUri(uri);
@@ -443,23 +270,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       setUri(uri);
     }
 
-    public Options(ZAuthToken authToken, String uri, boolean forceAuth, boolean csrfSupported) {
-      mAuthToken = authToken;
-      mAuthAuthToken = forceAuth;
-      mCsrfSupported = csrfSupported;
-      setUri(uri);
-    }
-
-    public String getClientIp() {
-      return mClientIp;
-    }
-
-    public Options setClientIp(String clientIp) {
-      mClientIp = clientIp;
-      return this;
-    }
-
-    public String getAccount() {
+		public String getAccount() {
       return mAccount;
     }
 
@@ -468,11 +279,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       return this;
     }
 
-    public AccountBy getAccountBy() {
-      return mAccountBy;
-    }
-
-    public Options setAccountBy(AccountBy accountBy) {
+		public Options setAccountBy(AccountBy accountBy) {
       mAccountBy = accountBy;
       return this;
     }
@@ -501,24 +308,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
     public Options setPassword(String password) {
       mPassword = password;
-      return this;
-    }
-
-    public String getNewPassword() {
-      return mNewPassword;
-    }
-
-    public Options setNewPassword(String newPassword) {
-      mNewPassword = newPassword;
-      return this;
-    }
-
-    public String getVirtualHost() {
-      return mVirtualHost;
-    }
-
-    public Options setVirtualHost(String virtualHost) {
-      mVirtualHost = virtualHost;
       return this;
     }
 
@@ -587,15 +376,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       return this;
     }
 
-    public String getOriginalUserAgent() {
-      return mOriginalUserAgent;
-    }
-
-    public Options setOriginalUserAgent(String userAgent) {
-      this.mOriginalUserAgent = userAgent;
-      return this;
-    }
-
     public int getTimeout() {
       return mTimeout;
     }
@@ -606,12 +386,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
 
     public int getRetryCount() {
-      return mRetryCount;
-    }
-
-    public Options setRetryCount(int retryCount) {
-      mRetryCount = retryCount;
-      return this;
+      return -1;
     }
 
     public DebugListener getDebugListener() {
@@ -653,40 +428,8 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       return this;
     }
 
-    public ZEventHandler getEventHandler() {
-      return mHandler;
-    }
-
-    public Options setEventHandler(ZEventHandler handler) {
-      mHandler = handler;
-      return this;
-    }
-
-    public List<String> getPrefs() {
-      return mPrefs;
-    }
-
-    public Options setPrefs(List<String> prefs) {
-      mPrefs = prefs;
-      return this;
-    }
-
-    public List<String> getAttrs() {
-      return mAttrs;
-    }
-
-    public Options setAttrs(List<String> attrs) {
-      mAttrs = attrs;
-      return this;
-    }
-
     public boolean getCsrfSupported() {
       return mCsrfSupported;
-    }
-
-    public Options setCsrfSupported(boolean csrfSupported) {
-      mCsrfSupported = csrfSupported;
-      return this;
     }
 
     public Map<String, String> getCustomHeaders() {
@@ -697,12 +440,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  public enum TrustedStatus {
-    trusted,
-    not_trusted
-  }
-
-  private static class ItemCache {
+  static class ItemCache {
     private final Map<String /* id */, ZItem> idMap;
     private final Map<String /* uuid */, ZItem> uuidMap;
     private final ZMailbox zmbx;
@@ -776,40 +514,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
             LC.zimbra_mailbox_lock_timeout.intValue());
   }
 
-  /**
-   * change password. You must pass in an options with an account, password, newPassword, and Uri.
-   *
-   * @param options uri/name/pass/newPass
-   * @throws ServiceException on error
-   */
-  public static ZChangePasswordResult changePassword(Options options) throws ServiceException {
-    ZMailbox mailbox = new ZMailbox();
-    mailbox.mClientIp = options.getClientIp();
-    mailbox.mNotifyPreference = SessionPreference.fromOptions(options);
-    mailbox.initPreAuth(options);
-    return mailbox.changePassword(
-        options.getAccount(),
-        options.getAccountBy(),
-        options.getPassword(),
-        options.getNewPassword(),
-        options.getVirtualHost());
-  }
-
-  public static ZMailbox getByName(String name, String password, String uri)
-      throws ServiceException {
-    return new ZMailbox(new Options(name, AccountBy.name, password, uri));
-  }
-
-  public static ZMailbox getByAuthToken(String authToken, String uri) throws ServiceException {
-    return new ZMailbox(new Options(authToken, uri));
-  }
-
-  public static ZMailbox getByAuthToken(
-      ZAuthToken authToken, String uri, boolean forceAuth, boolean csrfSupported)
-      throws ServiceException {
-    return new ZMailbox(new Options(authToken, uri, forceAuth, csrfSupported));
-  }
-
   public ZMailbox(Options options) throws ServiceException {
     this();
     mHandlers.add(new InternalEventHandler());
@@ -821,14 +525,9 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     mContactCache = MapUtil.newLruMap(MAX_NUM_CACHED_CONTACTS);
     mApptSummaryCache = new ZApptSummaryCache();
     mHandlers.add(mApptSummaryCache);
-    if (options.getEventHandler() != null) {
-      mHandlers.add(options.getEventHandler());
-    }
     mNotificationFormat = options.getNotificationFormat();
     mNotifyPreference = SessionPreference.fromOptions(options);
     alwaysRefreshFolders = options.getAlwaysRefreshFolders();
-
-    mClientIp = options.getClientIp();
 
     initPreAuth(options);
     if (options.getTargetAccount() != null) {
@@ -845,17 +544,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       }
     } else if (options.getAccount() != null) {
       String password;
-      if (options.getNewPassword() != null) {
-        changePassword(
-            options.getAccount(),
-            options.getAccountBy(),
-            options.getPassword(),
-            options.getNewPassword(),
-            options.getVirtualHost());
-        password = options.getNewPassword();
-      } else {
-        password = options.getPassword();
-      }
+      password = options.getPassword();
       authByPassword(options, password);
     }
     if (options.getTargetAccount() != null) {
@@ -873,10 +562,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  public boolean removeEventHandler(ZEventHandler handler) {
-    return mHandlers.remove(handler);
-  }
-
   public void initAuthToken(ZAuthToken authToken) {
     mAuthToken = authToken;
     mTransport.setAuthToken(mAuthToken);
@@ -885,11 +570,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   public void initCsrfToken(String csrfToken) {
     mCsrfToken = csrfToken;
     mTransport.setCsrfToken(mCsrfToken);
-  }
-
-  public void initTrustedToken(String trustedToken) {
-    mTrustedToken = trustedToken;
-    mTransport.setTrustedToken(mTrustedToken);
   }
 
   private void initPreAuth(Options options) {
@@ -926,36 +606,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  private ZChangePasswordResult changePassword(
-      String key, AccountBy by, String oldPassword, String newPassword, String virtualHost)
-      throws ServiceException {
-    if (mTransport == null) {
-      throw ZClientException.CLIENT_ERROR("must call setURI before calling changePassword", null);
-    }
-
-    AccountSelector account = new AccountSelector(SoapConverter.TO_SOAP_ACCOUNT_BY.apply(by), key);
-    ChangePasswordRequest req = new ChangePasswordRequest(account, oldPassword, newPassword);
-    req.setVirtualHost(virtualHost);
-
-    ChangePasswordResponse res = invokeJaxb(req);
-    return new ZChangePasswordResult(res);
-  }
-
-  private void addAttrsAndPrefs(AuthRequest req, Options options) {
-    List<String> prefs = options.getPrefs();
-    if (!ListUtil.isEmpty(prefs)) {
-      for (String p : prefs) {
-        req.addPref(p);
-      }
-    }
-    List<String> attrs = options.getAttrs();
-    if (!ListUtil.isEmpty(attrs)) {
-      for (String a : attrs) {
-        req.addAttr(a);
-      }
-    }
-  }
-
   public ZAuthResult authByPassword(Options options, String password) throws ServiceException {
     if (mTransport == null) {
       throw ZClientException.CLIENT_ERROR("must call setURI before calling authenticate", null);
@@ -965,12 +615,11 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
         new AccountSelector(com.zimbra.soap.type.AccountBy.name, options.getAccount());
     AuthRequest auth = new AuthRequest(account, password);
     auth.setPassword(password);
-    auth.setVirtualHost(options.getVirtualHost());
+    auth.setVirtualHost(null);
     auth.setCsrfSupported(options.getCsrfSupported());
     if (options.getAuthToken() != null) {
       auth.setAuthToken(new AuthToken(options.getAuthToken().getValue(), false));
     }
-    addAttrsAndPrefs(auth, options);
 
     invokeJaxb(auth, (r) -> handleAuthResponse((AuthResponse) r, options));
     return mAuthResult;
@@ -985,7 +634,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     ZAuthToken zat = options.getAuthToken(); // cannot be null here
     req.setAuthToken(new AuthToken(zat.getValue(), false));
     req.setCsrfSupported(options.getCsrfSupported());
-    addAttrsAndPrefs(req, options);
 
     invokeJaxb(req, (r) -> handleAuthResponse((AuthResponse) r, options));
     return mAuthResult;
@@ -1002,20 +650,8 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     initAuthToken(mAuthResult.getAuthToken());
   }
 
-  public ZAuthResult getAuthResult() {
-    return mAuthResult;
-  }
-
   public ZAuthToken getAuthToken() {
     return mAuthToken;
-  }
-
-  public String getCsrfToken() {
-    return mCsrfToken;
-  }
-
-  public String getTrustedToken() {
-    return mTrustedToken;
   }
 
   /**
@@ -1033,11 +669,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     } else {
       mTransport.setUserAgent(options.getUserAgentName(), options.getUserAgentVersion());
     }
-    if (options.getOriginalUserAgent() != null) {
-      mTransport.setOriginalUserAgent(options.getOriginalUserAgent());
-    }
     mTransport.setMaxNotifySeq(0);
-    mTransport.setClientIp(mClientIp);
     if (options.getTimeout() > -1) {
       mTransport.setTimeout(options.getTimeout());
     }
@@ -1287,7 +919,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     List<ZTag> tagList = new ArrayList<>();
     if (tags != null) {
       for (Element t : tags.listElements(MailConstants.E_TAG)) {
-        ZTag tag = new ZTag(t, this);
+        ZTag tag = new ZTag(t);
         tagList.add(tag);
       }
     }
@@ -1368,14 +1000,14 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
         event = new ZCreateAppointmentEvent(e);
       } else if (e.getName().equals(MailConstants.E_FOLDER)) {
         String parentId = e.getAttribute(MailConstants.A_FOLDER);
-        ZFolder parent = getFolderById(parentId);
+        ZFolder parent = new ZMailboxFolders(this).getFolderById(parentId);
         ZFolder child = new ZFolder(e, parent, this);
         addItemIdMapping(child);
         event = new ZCreateFolderEvent(child);
         parentFixup = parentCheck(parentFixup, child, parent);
       } else if (e.getName().equals(MailConstants.E_MOUNT)) {
         String parentId = e.getAttribute(MailConstants.A_FOLDER);
-        ZFolder parent = getFolderById(parentId);
+        ZFolder parent = new ZMailboxFolders(this).getFolderById(parentId);
         ZMountpoint child = new ZMountpoint(e, parent, this);
         addItemIdMapping(child);
         addRemoteItemIdMapping(child.getCanonicalRemoteId(), child);
@@ -1383,13 +1015,13 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
         event = new ZCreateMountpointEvent(child);
       } else if (e.getName().equals(MailConstants.E_SEARCH)) {
         String parentId = e.getAttribute(MailConstants.A_FOLDER);
-        ZFolder parent = getFolderById(parentId);
+        ZFolder parent = new ZMailboxFolders(this).getFolderById(parentId);
         ZSearchFolder child = new ZSearchFolder(e, parent, this);
         addItemIdMapping(child);
         event = new ZCreateSearchFolderEvent(child);
         parentFixup = parentCheck(parentFixup, child, parent);
       } else if (e.getName().equals(MailConstants.E_TAG)) {
-        event = new ZCreateTagEvent(new ZTag(e, this));
+        event = new ZCreateTagEvent(new ZTag(e));
         addTag(((ZCreateTagEvent) event).getTag());
       }
       if (event != null) {
@@ -1402,7 +1034,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
     if (parentFixup != null) {
       for (ZFolder f : parentFixup) {
-        ZFolder parent = getFolderById(f.getParentId());
+        ZFolder parent = new ZMailboxFolders(this).getFolderById(f.getParentId());
         if (parent != null) {
           parent.addChild(f);
           f.setParent(parent);
@@ -1448,14 +1080,13 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  private void addIdMappings(ZFolder folder) {
+  void addIdMappings(ZFolder folder) {
     if (folder == null) {
       return;
     }
     addItemIdMapping(folder);
-    if (folder instanceof ZMountpoint) {
-      ZMountpoint mp = (ZMountpoint) folder;
-      addRemoteItemIdMapping(mp.getCanonicalRemoteId(), mp);
+    if (folder instanceof ZMountpoint mp) {
+			addRemoteItemIdMapping(mp.getCanonicalRemoteId(), mp);
     }
     for (ZFolder child : folder.getSubFolders()) {
       addIdMappings(child);
@@ -1504,9 +1135,8 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     @Override
     public synchronized void handleModify(ZModifyEvent event, ZMailbox mailbox)
         throws ServiceException {
-      if (event instanceof ZModifyTagEvent) {
-        ZModifyTagEvent tagEvent = (ZModifyTagEvent) event;
-        ZTag tag = getTagById(tagEvent.getId());
+      if (event instanceof ZModifyTagEvent tagEvent) {
+				ZTag tag = new ZMailboxTags(ZMailbox.this).getTagById(tagEvent.getId());
         if (tag != null) {
           String oldName = tag.getName();
           tag.modifyNotification(tagEvent);
@@ -1515,14 +1145,13 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
             mNameToTag.put(tag.getName(), tag);
           }
         }
-      } else if (event instanceof ZModifyFolderEvent) {
-        ZModifyFolderEvent mfe = (ZModifyFolderEvent) event;
-        // don't allow modify events to force refresh folders
+      } else if (event instanceof ZModifyFolderEvent mfe) {
+				// don't allow modify events to force refresh folders
         // this will prevent overflow if a lot of modification events are happening
         boolean backupAlwaysRefreshFolders = alwaysRefreshFolders;
         try {
           alwaysRefreshFolders = false;
-          ZFolder f = getFolderById(mfe.getId());
+          ZFolder f = new ZMailboxFolders(ZMailbox.this).getFolderById(mfe.getId());
           if (f != null) {
             String newParentId = mfe.getParentId(null);
             if (newParentId != null && !newParentId.equals(f.getParentId())) {
@@ -1533,21 +1162,18 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
         } finally {
           alwaysRefreshFolders = backupAlwaysRefreshFolders;
         }
-      } else if (event instanceof ZModifyMailboxEvent) {
-        ZModifyMailboxEvent mme = (ZModifyMailboxEvent) event;
-        // FIXME: logic should be different if ZMailbox points at another user's mailbox
+      } else if (event instanceof ZModifyMailboxEvent mme) {
+				// FIXME: logic should be different if ZMailbox points at another user's mailbox
         if (mme.getOwner(null) == null) {
           mSize = mme.getSize(mSize);
         }
-      } else if (event instanceof ZModifyMessageEvent) {
-        ZModifyMessageEvent mme = (ZModifyMessageEvent) event;
-        CachedMessage cm = mMessageCache.get(mme.getId());
+      } else if (event instanceof ZModifyMessageEvent mme) {
+				CachedMessage cm = mMessageCache.get(mme.getId());
         if (cm != null) {
           cm.zm.modifyNotification(mme);
         }
-      } else if (event instanceof ZModifyContactEvent) {
-        ZModifyContactEvent mce = (ZModifyContactEvent) event;
-        ZContact contact = mContactCache.get(mce.getId());
+      } else if (event instanceof ZModifyContactEvent mce) {
+				ZContact contact = mContactCache.get(mce.getId());
         if (contact != null) {
           contact.modifyNotification(mce);
         }
@@ -1560,15 +1186,13 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
         mMessageCache.remove(id);
         mContactCache.remove(id);
         ZItem item = mItemCache.getById(id);
-        if (item instanceof ZMountpoint) {
-          ZMountpoint sl = (ZMountpoint) item;
-          if (sl.getParent() != null) {
+        if (item instanceof ZMountpoint sl) {
+					if (sl.getParent() != null) {
             sl.getParent().removeChild(sl);
           }
           mItemCache.removeById(sl.getCanonicalRemoteId());
-        } else if (item instanceof ZFolder) {
-          ZFolder sf = (ZFolder) item;
-          if (sf.getParent() != null) {
+        } else if (item instanceof ZFolder sf) {
+					if (sf.getParent() != null) {
             sf.getParent().removeChild(sf);
           }
         } else if ((item instanceof ZTag) && (mNameToTag != null)) {
@@ -1601,7 +1225,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     if (parent != null) {
       parent.removeChild(f);
     }
-    ZFolder newParent = getFolderById(newParentId);
+    ZFolder newParent = new ZMailboxFolders(this).getFolderById(newParentId);
     if (newParent != null) {
       newParent.addChild(f);
       f.setParent(newParent);
@@ -1747,229 +1371,9 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return mTransport.getTimeout();
   }
 
-  public String maskRemoteItemId(String folderId, String id) throws ServiceException {
-    int folderIndex = folderId.indexOf(':');
-    int idIndex = id.indexOf(':');
-    if (folderIndex != -1 && idIndex != -1) {
-      ZFolder f = getFolderById(folderId);
-      if (f != null) {
-        String folderPrefix = folderId.substring(0, folderIndex);
-        String idPrefix = id.substring(0, idIndex);
-        if (folderPrefix.equalsIgnoreCase(idPrefix)) {
-          return f.getId() + ":" + id.substring(idIndex + 1);
-        }
-      }
-    }
-    return id;
-  }
-
-  public String unmaskRemoteItemId(String id) throws ServiceException {
-    int idIndex = id.indexOf(':');
-    if (idIndex != -1) {
-      String idPrefix = id.substring(0, idIndex);
-      ZMountpoint mp = getMountpointById(idPrefix);
-      if (mp != null) {
-        return mp.getOwnerId() + ":" + id.substring(idIndex + 1);
-      }
-    }
-    return id;
-  }
-
   //  ------------------------
 
-  /**
-   * @return current List of all tags in the mailbox
-   * @throws ServiceException on error
-   */
-  public List<ZTag> getAllTags() throws ServiceException {
-    populateTagCache();
-    List<ZTag> result = new ArrayList<>(mNameToTag.values());
-    Collections.sort(result);
-    return result;
-  }
-
-  /**
-   * @return true if mailbox has any tags
-   * @throws ServiceException
-   */
-  public boolean hasTags() throws ServiceException {
-    populateTagCache();
-    return !mNameToTag.isEmpty();
-  }
-
-  /**
-   * @return current list of all tags names in the mailbox, sorted
-   * @throws ServiceException on error
-   */
-  public List<String> getAllTagNames() throws ServiceException {
-    populateTagCache();
-    ArrayList<String> names = new ArrayList<>(mNameToTag.keySet());
-    Collections.sort(names);
-    return names;
-  }
-
-  /**
-   * returns the tag the specified name/id, or null if no such tag exists. checks for tag by name
-   * first, then by id.
-   *
-   * @param name tag name
-   * @return the tag, or null if tag not found
-   * @throws ServiceException on error
-   */
-  public ZTag getTag(String nameOrId) throws ServiceException {
-    ZTag result = getTagByName(nameOrId);
-    return result != null ? result : getTagById(nameOrId);
-  }
-
-  /**
-   * returns the tag the specified name, or null if no such tag exists.
-   *
-   * @param name tag name
-   * @return the tag, or null if tag not found
-   * @throws ServiceException on error
-   */
-  public ZTag getTagByName(String name) throws ServiceException {
-    populateTagCache();
-    return mNameToTag.get(name);
-  }
-
-  /**
-   * returns the tag with the specified id, or null if no such tag exists.
-   *
-   * @param id the tag id
-   * @return tag with given id, or null
-   * @throws ServiceException on error
-   */
-  public ZTag getTagById(String id) throws ServiceException {
-    populateTagCache();
-    ZItem item = mItemCache.getById(id);
-    if (item instanceof ZTag) {
-      return (ZTag) item;
-    } else {
-      return null;
-    }
-  }
-
-  /**
-   * returns the tags for the specified ids. Ignores id's that don't reference existing tags.
-   *
-   * @param ids the tag ids
-   * @return the tag list, or an empty list if no ids match
-   * @throws ServiceException on error
-   */
-  public List<ZTag> getTags(String ids) throws ServiceException {
-    List<ZTag> tags = new ArrayList<>();
-    if (!StringUtil.isNullOrEmpty(ids)) {
-      for (String id : sCOMMA.split(ids)) {
-        ZTag tag = getTagById(id);
-        if (tag != null) {
-          tags.add(tag);
-        }
-      }
-    }
-    return tags;
-  }
-
-  /**
-   * create a new tag with the specified color.
-   *
-   * @return newly created tag
-   * @param name name of the tag
-   * @param color optional color of the tag
-   * @throws ServiceException if an error occurs
-   */
-  public ZTag createTag(String name, ZTag.Color color) throws ServiceException {
-    Element req = newRequestElement(MailConstants.CREATE_TAG_REQUEST);
-    Element tagEl = req.addUniqueElement(MailConstants.E_TAG);
-    tagEl.addAttribute(MailConstants.A_NAME, name);
-    if (color != null) {
-      if (color == ZTag.Color.rgbColor) {
-        tagEl.addAttribute(MailConstants.A_RGB, color.getRgbColor());
-      } else {
-        tagEl.addAttribute(MailConstants.A_COLOR, color.getValue());
-      }
-    }
-    Element createdTagEl = invoke(req).getElement(MailConstants.E_TAG);
-    ZTag tag = getTagById(createdTagEl.getAttribute(MailConstants.A_ID));
-    return tag != null ? tag : new ZTag(createdTagEl, this);
-  }
-
-  /**
-   * update a tag
-   *
-   * @return action result
-   * @param id id of tag to update
-   * @param name new name of tag
-   * @param color color of tag to modify
-   * @throws ServiceException on error
-   */
-  public ZActionResult updateTag(String id, String name, ZTag.Color color) throws ServiceException {
-    Element action = tagAction("update", id);
-    if (color != null) {
-      if (color == ZTag.Color.rgbColor) {
-        action.addAttribute(MailConstants.A_RGB, color.getRgbColor());
-      } else {
-        action.addAttribute(MailConstants.A_COLOR, color.getValue());
-      }
-    }
-    if (name != null && name.length() > 0) {
-      action.addAttribute(MailConstants.A_NAME, name);
-    }
-    return doAction(action);
-  }
-
-  /**
-   * modifies the tag's color
-   *
-   * @return action result
-   * @param id id of tag to modify
-   * @param color color of tag to modify
-   * @throws ServiceException on error
-   */
-  public ZActionResult modifyTagColor(String id, ZTag.Color color) throws ServiceException {
-    if (color == ZTag.Color.rgbColor) {
-      return doAction(
-          tagAction("color", id).addAttribute(MailConstants.A_RGB, color.getRgbColor()));
-    } else {
-      return doAction(tagAction("color", id).addAttribute(MailConstants.A_COLOR, color.getValue()));
-    }
-  }
-
-  /**
-   * mark all items with tag as read
-   *
-   * @param id id of tag to mark read
-   * @return action reslult
-   * @throws ServiceException on error
-   */
-  public ZActionResult markTagRead(String id) throws ServiceException {
-    return doAction(tagAction("read", id));
-  }
-
-  /**
-   * delete tag
-   *
-   * @param id id of tag to delete
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult deleteTag(String id) throws ServiceException {
-    return doAction(tagAction("delete", id));
-  }
-
-  /**
-   * rename tag
-   *
-   * @param id id of tag
-   * @param name new name of tag
-   * @throws ServiceException on error
-   * @return action result
-   */
-  public ZActionResult renameTag(String id, String name) throws ServiceException {
-    return doAction(tagAction("rename", id).addAttribute(MailConstants.A_NAME, name));
-  }
-
-  private Element tagAction(String op, String id) {
+  Element tagAction(String op, String id) {
     Element req = newRequestElement(MailConstants.TAG_ACTION_REQUEST);
     Element actionEl = req.addUniqueElement(MailConstants.E_ACTION);
     actionEl.addAttribute(MailConstants.A_ID, id);
@@ -1977,44 +1381,26 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return actionEl;
   }
 
-  private ZActionResult doAction(Element actionEl) throws ServiceException {
+  ZActionResult doAction(Element actionEl) throws ServiceException {
     Element response = invoke(actionEl.getParent());
     return new ZActionResult(response);
   }
 
   // ------------------------
 
-  public enum ContactSortBy {
-    nameDesc,
-    nameAsc;
-
-    public static ContactSortBy fromString(String s) throws ServiceException {
-      try {
-        return ContactSortBy.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        throw ZClientException.CLIENT_ERROR(
-            "invalid sortBy: " + s + ", valid values: " + Arrays.asList(ContactSortBy.values()), e);
-      }
-    }
-  }
-
   /**
    * @param optFolderId return contacts only in specified folder (null for all folders)
-   * @param sortBy sort results (null for no sorting)
    * @param sync if true, return modified date on contacts
    * @return list of contacts
    * @throws ServiceException on error
    * @param attrs specified attrs to return, or null for all.
    */
   public List<ZContact> getAllContacts(
-      String optFolderId, ContactSortBy sortBy, boolean sync, List<String> attrs)
+      String optFolderId, boolean sync, List<String> attrs)
       throws ServiceException {
     Element req = newRequestElement(MailConstants.GET_CONTACTS_REQUEST);
     if (optFolderId != null) {
       req.addAttribute(MailConstants.A_FOLDER, optFolderId);
-    }
-    if (sortBy != null) {
-      req.addAttribute(MailConstants.A_SORTBY, sortBy.name());
     }
     if (sync) {
       req.addAttribute(MailConstants.A_SYNC, sync);
@@ -2047,17 +1433,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       return this;
     }
 
-    public ZAttachmentInfo setPartName(String partName) {
-      mPartName = partName;
-      return this;
-    }
-
-    public ZAttachmentInfo setItemId(String itemId) {
-      mItemId = itemId;
-      return this;
-    }
-
-    public String getAttachmentId() {
+		public String getAttachmentId() {
       return mAttachmentId;
     }
 
@@ -2089,31 +1465,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   public ZContact createContact(String folderId, String tags, Map<String, String> attrs)
       throws ServiceException {
     return createContact(folderId, tags, attrs, null, null);
-  }
-
-  /**
-   * Creates a new contact.
-   *
-   * @param folderId the new contact's folder id
-   * @param tags tags to set on the contact, or <tt>null</tt>
-   * @param attrs contact attributes (key/value)
-   * @param members members of a contact group
-   * @return the new contact
-   * @throws ServiceException
-   */
-  public ZContact createContactWithMembers(
-      String folderId, String tags, Map<String, String> attrs, Map<String, String> members)
-      throws ServiceException {
-    return createContact(folderId, tags, attrs, null, members);
-  }
-
-  public ZContact createContact(
-      String folderId,
-      String tags,
-      Map<String, String> attrs,
-      Map<String, ZAttachmentInfo> attachments)
-      throws ServiceException {
-    return createContact(folderId, tags, attrs, attachments, null);
   }
 
   /**
@@ -2183,43 +1534,12 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
    * @param id of contact
    * @param replace if true, replace all attrs with specified attrs, otherwise merge with existing
    * @param attrs modified attrs
-   * @param members members of a contact group
-   * @return updated contact
-   * @throws ServiceException on error
-   */
-  public ZContact modifyContactWithMembers(
-      String id, boolean replace, Map<String, String> attrs, Map<String, String> members)
-      throws ServiceException {
-    return modifyContact(id, replace, attrs, null, members);
-  }
-
-  /**
-   * @param id of contact
-   * @param replace if true, replace all attrs with specified attrs, otherwise merge with existing
-   * @param attrs modified attrs
    * @return updated contact
    * @throws ServiceException on error
    */
   public ZContact modifyContact(String id, boolean replace, Map<String, String> attrs)
       throws ServiceException {
     return modifyContact(id, replace, attrs, null, null);
-  }
-
-  /**
-   * @param id of contact
-   * @param replace if true, replace all attrs with specified attrs, otherwise merge with existing
-   * @param attrs modified attrs
-   * @param attachments contact attachments (key/upload id) or <tt>null</tt>
-   * @return updated contact
-   * @throws ServiceException on error
-   */
-  public ZContact modifyContact(
-      String id,
-      boolean replace,
-      Map<String, String> attrs,
-      Map<String, ZAttachmentInfo> attachments)
-      throws ServiceException {
-    return modifyContact(id, replace, attrs, attachments, null);
   }
 
   /**
@@ -2258,21 +1578,17 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
    * @param folderid folder id of the contact folder
    * @param ids comma-separated list of contact ids
    * @param attrs limit attrs returns to given list
-   * @param sortBy sort results (null for no sorting)
    * @param sync if true, return modified date on contacts
    * @return list of contacts
    * @throws ServiceException on error
    */
   public List<ZContact> getContactsForFolder(
-      String folderid, String ids, ContactSortBy sortBy, boolean sync, List<String> attrs)
+      String folderid, String ids, boolean sync, List<String> attrs)
       throws ServiceException {
     Element req = newRequestElement(MailConstants.GET_CONTACTS_REQUEST);
 
     if (!StringUtil.isNullOrEmpty(folderid)) {
       req.addAttribute(MailConstants.A_FOLDER, folderid);
-    }
-    if (sortBy != null) {
-      req.addAttribute(MailConstants.A_SORTBY, sortBy.name());
     }
     if (sync) {
       req.addAttribute(MailConstants.A_SYNC, sync);
@@ -2296,8 +1612,8 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   }
 
   public List<ZContact> getContacts(
-      String ids, ContactSortBy sortBy, boolean sync, List<String> attrs) throws ServiceException {
-    return getContactsForFolder(null, ids, sortBy, sync, attrs);
+      String ids, boolean sync, List<String> attrs) throws ServiceException {
+    return getContactsForFolder(null, ids, sync, attrs);
   }
 
   public ZContact getContact(ItemIdentifier itemId) throws ServiceException {
@@ -2332,15 +1648,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return result;
   }
 
-  public ZContact getContactFromCache(String id) {
-    lock();
-    try {
-      return mContactCache.get(id);
-    } finally {
-      unlock();
-    }
-  }
-
   public List<ZAutoCompleteMatch> autoComplete(String query, int limit) throws ServiceException {
     Element req = newRequestElement(MailConstants.AUTO_COMPLETE_REQUEST);
     req.addAttribute(MailConstants.A_LIMIT, limit);
@@ -2370,10 +1677,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return doAction(contactAction("delete", ids));
   }
 
-  public ZActionResult trashContact(String ids) throws ServiceException {
-    return doAction(contactAction("trash", ids));
-  }
-
   public ZActionResult flagContact(String ids, boolean flag) throws ServiceException {
     return doAction(contactAction(flag ? "flag" : "!flag", ids));
   }
@@ -2381,78 +1684,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   public ZActionResult tagContact(String ids, String tagId, boolean tag) throws ServiceException {
     return doAction(
         contactAction(tag ? "tag" : "!tag", ids).addAttribute(MailConstants.A_TAG, tagId));
-  }
-
-  @Deprecated
-  public synchronized ZContact getMyCard() {
-    return null;
-  }
-
-  @Deprecated
-  public boolean getIsMyCard(String ids) {
-    return false;
-  }
-
-  /**
-   * update items(s)
-   *
-   * @param ids list of contact ids to update
-   * @param destFolderId optional destination folder
-   * @param tagList optional new list of tag ids
-   * @param flags optional new value for flags
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult updateContact(String ids, String destFolderId, String tagList, String flags)
-      throws ServiceException {
-    Element actionEl = contactAction("update", ids);
-    if (destFolderId != null && destFolderId.length() > 0) {
-      actionEl.addAttribute(MailConstants.A_FOLDER, destFolderId);
-    }
-    if (tagList != null) {
-      actionEl.addAttribute(MailConstants.A_TAGS, tagList);
-    }
-    if (flags != null) {
-      actionEl.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-    return doAction(actionEl);
-  }
-
-  public static class ZImportContactsResult {
-
-    private final String mIds;
-    private final long mCount;
-
-    public ZImportContactsResult(Element response) throws ServiceException {
-      mIds = response.getAttribute(MailConstants.A_ID, null);
-      mCount = response.getAttributeLong(MailConstants.A_NUM);
-    }
-
-    public ZImportContactsResult(ImportContactsResponse res) {
-      ImportContact impCntct = res.getContact();
-      mIds = impCntct.getListOfCreatedIds();
-      mCount = impCntct.getNumImported();
-    }
-
-    public String getIds() {
-      return mIds;
-    }
-
-    public long getCount() {
-      return mCount;
-    }
-  }
-
-  public ZImportContactsResult importContacts(String folderId, String type, String attachmentId)
-      throws ServiceException {
-    ImportContactsRequest request = new ImportContactsRequest();
-    request.setContentType(type);
-    request.setFolderId(folderId);
-    Content importContent = new Content();
-    importContent.setAttachUploadId(attachmentId);
-    request.setContent(importContent);
-    ImportContactsResponse res = this.invokeJaxb(request);
-    return new ZImportContactsResult(res);
   }
 
   /**
@@ -2496,21 +1727,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   public ZActionResult deleteConversation(String ids, String targetConstraints)
       throws ServiceException {
     return doAction(convAction("delete", ids, targetConstraints));
-  }
-
-  /**
-   * moves conversation to trash folder.
-   *
-   * @param ids list of conversation ids to act on
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items in a conversation. A leading '-' means to negate the constraint(s).
-   *     Use null for no constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult trashConversation(String ids, String targetConstraints)
-      throws ServiceException {
-    return doAction(convAction("trash", ids, targetConstraints));
   }
 
   /**
@@ -2614,7 +1830,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
   // ------------------------
 
-  private Element itemAction(String op, String id, String constraints) {
+  Element itemAction(String op, String id, String constraints) {
     Element req = newRequestElement(MailConstants.ITEM_ACTION_REQUEST);
     Element actionEl = req.addUniqueElement(MailConstants.E_ACTION);
     actionEl.addAttribute(MailConstants.A_ID, id);
@@ -2625,233 +1841,19 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return actionEl;
   }
 
-  /**
-   * hard delete item(s).
-   *
-   * @param ids list of item ids to act on
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items. A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult deleteItem(String ids, String targetConstraints) throws ServiceException {
-    return doAction(itemAction("delete", ids, targetConstraints));
-  }
-
-  /**
-   * permanently delete item(s) from the dumpster
-   *
-   * @param ids list of item ids to act on
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult dumpsterDeleteItem(String ids) throws ServiceException {
-    return doAction(itemAction("dumpsterdelete", ids, null));
-  }
-
-  /**
-   * move item(s) to trash
-   *
-   * @param ids list of item ids to act on
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items. A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult trashItem(String ids, String targetConstraints) throws ServiceException {
-    return doAction(itemAction("trash", ids, targetConstraints));
-  }
-
-  /**
-   * mark item as read/unread
-   *
-   * @param ids list of ids to act on
-   * @param read mark read (TRUE) or unread (FALSE)
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items. A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult markItemRead(String ids, boolean read, String targetConstraints)
-      throws ServiceException {
-    return doAction(itemAction(read ? "read" : "!read", ids, targetConstraints));
-  }
-
-  /**
-   * flag/unflag items
-   *
-   * @param ids list of ids to act on
-   * @param flag flag (TRUE) or unflag (FALSE)
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items. A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult flagItem(String ids, boolean flag, String targetConstraints)
-      throws ServiceException {
-    return doAction(itemAction(flag ? "flag" : "!flag", ids, targetConstraints));
-  }
-
-  /**
-   * tag/untag items
-   *
-   * @param ids list of ids to act on
-   * @param tagId id of tag to tag/untag with
-   * @param tag tag (TRUE) or untag (FALSE)
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items. A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult tagItem(String ids, String tagId, boolean tag, String targetConstraints)
-      throws ServiceException {
-    return doAction(
-        itemAction(tag ? "tag" : "!tag", ids, targetConstraints)
-            .addAttribute(MailConstants.A_TAG, tagId));
-  }
-
-  /**
-   * move conversations
-   *
-   * @param ids list of item ids to act on
-   * @param destFolderId id of destination folder
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult moveItem(String ids, String destFolderId, String targetConstraints)
-      throws ServiceException {
-    return doAction(
-        itemAction("move", ids, targetConstraints)
-            .addAttribute(MailConstants.A_FOLDER, destFolderId));
-  }
-
-  /**
-   * update items(s)
-   *
-   * @param ids list of items to act on
-   * @param destFolderId optional destination folder
-   * @param tagList optional new list of tag ids
-   * @param flags optional new value for flags
-   * @param targetConstraints list of characters comprised of TC_INCLUDE_* strings. Constrains the
-   *     set of affected items A leading '-' means to negate the constraint(s). Use null for no
-   *     constraints.
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult updateItem(
-      String ids, String destFolderId, String tagList, String flags, String targetConstraints)
-      throws ServiceException {
-    Element actionEl = itemAction("update", ids, targetConstraints);
-    if (destFolderId != null && destFolderId.length() > 0) {
-      actionEl.addAttribute(MailConstants.A_FOLDER, destFolderId);
-    }
-    if (tagList != null) {
-      actionEl.addAttribute(MailConstants.A_TAGS, tagList);
-    }
-    if (flags != null) {
-      actionEl.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-    return doAction(actionEl);
-  }
-
-  public void recordImapSession(ItemIdentifier folderId) throws ServiceException {
-    RecordIMAPSessionRequest req = new RecordIMAPSessionRequest(folderId.toString());
-    RecordIMAPSessionResponse resp = invokeJaxb(req);
-    String folderUuid = resp.getFolderUuid();
-    int lastItemId = resp.getLastItemId();
-    ZFolder folder = this.getFolderByUuid(folderUuid);
-    if (folder != null) {
-      folder.updateImapRECENTCutoff(lastItemId);
-    }
-  }
-
-  /**
-   * recover items from the dumpster to the specified folder
-   *
-   * @param ids list of item ids to act on
-   * @param destFolderId id of destination folder
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult recoverItem(String ids, String destFolderId) throws ServiceException {
-    return doAction(
-        itemAction("recover", ids, null).addAttribute(MailConstants.A_FOLDER, destFolderId));
-  }
-
   /* ------------------------------------------------- */
-
-  /**
-   * Uploads files to <tt>FileUploadServlet</tt>.
-   *
-   * @return the attachment id
-   */
-  public String uploadAttachments(File[] files, int msTimeout) throws ServiceException {
-    MultipartEntityBuilder builder = MultipartEntityBuilder.create();
-    for (File file : files) {
-      String contentType = URLConnection.getFileNameMap().getContentTypeFor(file.getName());
-      if (contentType != null) {
-        builder.addBinaryBody(
-            "upfile", file, ContentType.create(contentType, "UTF-8"), file.getName());
-      } else {
-        builder.addBinaryBody("upfile", file, ContentType.DEFAULT_BINARY, file.getName());
-      }
-    }
-
-    return uploadAttachments(builder, msTimeout);
-  }
 
   /**
    * Uploads a byte array to <tt>FileUploadServlet</tt>.
    *
    * @return the attachment id
    */
-  public String uploadAttachment(String name, byte[] content, String contentType, int msTimeout)
+  public String uploadAttachment(String name, byte[] content, String contentType)
       throws ServiceException {
 
     MultipartEntityBuilder builder = MultipartEntityBuilder.create();
     builder.addBinaryBody("upfile", content, ContentType.create(contentType), name);
-    return uploadAttachments(builder, msTimeout);
-  }
-
-  /**
-   * Uploads multiple byte arrays to <tt>FileUploadServlet</tt>.
-   *
-   * @param attachments the attachments. The key to the <tt>Map</tt> is the attachment name and the
-   *     value is the content.
-   * @return the attachment id
-   */
-  public String uploadAttachments(Map<String, byte[]> attachments, int msTimeout)
-      throws ServiceException {
-    if (attachments == null || attachments.size() == 0) {
-      return null;
-    }
-    MultipartEntityBuilder builder = MultipartEntityBuilder.create();
-    for (String name : attachments.keySet()) {
-      byte[] content = attachments.get(name);
-      String contentType = URLConnection.getFileNameMap().getContentTypeFor(name);
-      if (contentType != null) {
-        builder.addBinaryBody(name, content, ContentType.create(contentType), name);
-      } else {
-        builder.addBinaryBody(name, content, ContentType.DEFAULT_BINARY, name);
-      }
-    }
-
-    return uploadAttachments(builder, msTimeout);
-  }
-
-  /** Creates an <tt>HttpClient FilePart</tt> from the given filename and content. */
-  public ByteArrayBody createAttachmentPart(String filename, byte[] content) {
-    String contentType = URLConnection.getFileNameMap().getContentTypeFor(filename);
-    ByteArrayBody part = new ByteArrayBody(content, ContentType.create(contentType), filename);
-    return part;
+    return uploadAttachments(builder);
   }
 
   /**
@@ -2859,7 +1861,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
    *
    * @return the attachment id
    */
-  public String uploadAttachments(MultipartEntityBuilder builder, int msTimeout)
+  public String uploadAttachments(MultipartEntityBuilder builder)
       throws ServiceException {
     String aid = null;
 
@@ -2897,17 +1899,15 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   }
 
   public String uploadContentAsStream(
-      String name, InputStream in, String contentType, long contentLength, int msTimeout)
+      String name, InputStream in, String contentType, long contentLength)
       throws ServiceException {
-    return uploadContentAsStream(name, in, contentType, contentLength, msTimeout, false);
+    return uploadContentAsStream(name, in, contentType, false);
   }
 
   public String uploadContentAsStream(
       String name,
       InputStream in,
       String contentType,
-      long contentLength,
-      int msTimeout,
       boolean limitByFileUploadMaxSize)
       throws ServiceException {
     String aid = null;
@@ -2973,26 +1973,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       throw ZClientException.UPLOAD_SIZE_LIMIT_EXCEEDED("upload size limit exceeded", null);
     }
     throw ZClientException.UPLOAD_FAILED("upload failed, response: " + result, null);
-  }
-
-  public HttpClient getHttpClient(URI uri) {
-    boolean isAdmin = uri.getPort() == LC.zimbra_admin_service_port.intValue();
-    BasicCookieStore initialState =
-        HttpClientUtil.newHttpState(getAuthToken(), uri.getHost(), isAdmin);
-    HttpClientBuilder clientBuilder =
-        ZimbraHttpConnectionManager.getInternalHttpConnMgr().newHttpClient();
-    clientBuilder.setDefaultCookieStore(initialState);
-
-    RequestConfig reqConfig =
-        RequestConfig.copy(
-                ZimbraHttpConnectionManager.getInternalHttpConnMgr()
-                    .getZimbraConnMgrParams()
-                    .getReqConfig())
-            .setCookieSpec(StandardCookieSpec.RELAXED)
-            .build();
-
-    clientBuilder.setDefaultRequestConfig(reqConfig);
-    return clientBuilder.build();
   }
 
   public HttpClientBuilder getHttpClientBuilder(URI uri) {
@@ -3149,7 +2129,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       boolean noICal)
       throws ServiceException {
     // first, upload the content via the FileUploadServlet
-    String aid = uploadContentAsStream("message", in, "message/rfc822", contentLength, 5000);
+    String aid = uploadContentAsStream("message", in, "message/rfc822", contentLength);
 
     // now, use the returned upload ID to do the message send
     Element req = newRequestElement(MailConstants.ADD_MSG_REQUEST);
@@ -3264,17 +2244,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   }
 
   /**
-   * move message(s) to trash
-   *
-   * @param ids ids to act on
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult trashMessage(String ids) throws ServiceException {
-    return doAction(messageAction("trash", ids));
-  }
-
-  /**
    * mark message(s) as read/unread
    *
    * @param ids ids to act on
@@ -3284,13 +2253,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
    */
   public ZActionResult markMessageRead(String ids, boolean read) throws ServiceException {
     return doAction(messageAction(read ? "read" : "!read", ids));
-  }
-
-  @Override
-  public void flagItemAsRead(OpContext octxt, ItemIdentifier itemId, MailItemType type)
-      throws ServiceException {
-    /* TODO: will this work for contacts - and does it even need to? */
-    markMessageRead(itemId.toString(), true);
   }
 
   /**
@@ -3349,31 +2311,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return doAction(messageAction("move", ids).addAttribute(MailConstants.A_FOLDER, destFolderId));
   }
 
-  /**
-   * update message(s)
-   *
-   * @param ids ids of messages to update
-   * @param destFolderId optional destination folder
-   * @param tagList optional new list of tag ids
-   * @param flags optional new value for flags
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult updateMessage(String ids, String destFolderId, String tagList, String flags)
-      throws ServiceException {
-    Element actionEl = messageAction("update", ids);
-    if (destFolderId != null && destFolderId.length() > 0) {
-      actionEl.addAttribute(MailConstants.A_FOLDER, destFolderId);
-    }
-    if (tagList != null) {
-      actionEl.addAttribute(MailConstants.A_TAGS, tagList);
-    }
-    if (flags != null) {
-      actionEl.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-    return doAction(actionEl);
-  }
-
   // ------------------------
 
   /**
@@ -3385,280 +2322,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   public ZFolder getUserRoot() throws ServiceException {
     populateFolderCache();
     return mUserRoot;
-  }
-
-  public List<ShareInfo> getSharesFromOwnerWithName(String ownerName) throws ServiceException {
-    GetShareInfoRequest req =
-        GetShareInfoRequest.create(
-            AccountSelector.fromName(ownerName), null /* grantee ID */, false /* includeSelf */);
-    GetShareInfoResponse resp = invokeJaxb(req);
-    return resp.getShares();
-  }
-
-  public List<ZFolder> getFolderSharedFromOwner(String ownerName) throws ServiceException {
-    List<ShareInfo> shares = getSharesFromOwnerWithName(ownerName);
-    if (shares == null) {
-      return Collections.emptyList();
-    }
-    List<ZFolder> zfolders = Lists.newArrayListWithExpectedSize(shares.size());
-    for (ShareInfo share : shares) {
-      zfolders.add(
-          getSharedFolderById(
-              ItemIdentifier.fromAccountIdAndItemId(share.getOwnerId(), share.getFolderId())
-                  .toString()));
-    }
-    return zfolders;
-  }
-
-  public ZSharedFolder getFolderSharedFromOwnerWithPath(String ownerName, String path)
-      throws ServiceException {
-    List<ShareInfo> shares = getSharesFromOwnerWithName(ownerName);
-    if (shares == null) {
-      return null;
-    }
-    for (ShareInfo share : shares) {
-      String folderPath = share.getFolderPath();
-      if (StringUtils.startsWithIgnoreCase(path, folderPath)) {
-        ZSharedFolder sFolder =
-            getSharedFolderById(
-                ItemIdentifier.fromAccountIdAndItemId(share.getOwnerId(), share.getFolderId())
-                    .toString());
-        if (path.equalsIgnoreCase(folderPath)) {
-          return sFolder;
-        }
-        String rest = path.substring(folderPath.length());
-        if (rest.startsWith(ZMailbox.PATH_SEPARATOR)) {
-          ZFolder zf = sFolder.getSubFolderByPath(rest.substring(1));
-          if (zf instanceof ZSharedFolder) {
-            return (ZSharedFolder) zf;
-          }
-        }
-        return null;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * find the folder with the specified path, starting from the user root.
-   *
-   * @param path path of folder. Must start with {@link #PATH_SEPARATOR}.
-   * @return ZFolder if found, null otherwise.
-   * @throws ServiceException on error
-   */
-  public ZFolder getFolderByPath(String path) throws ServiceException {
-    populateFolderCache();
-    if (!path.startsWith(ZMailbox.PATH_SEPARATOR)) {
-      path = ZMailbox.PATH_SEPARATOR + path;
-    }
-    if (mUserRoot == null) {
-      return null;
-    }
-    return mUserRoot.getSubFolderByPath(path.substring(1));
-  }
-
-  @Override
-  public FolderStore getFolderByPath(OpContext octxt, String path) throws ServiceException {
-    return getFolderByPath(path);
-  }
-
-  public ZFolder getInbox() throws ServiceException {
-    return getFolderById(ZFolder.ID_INBOX);
-  }
-
-  public ZFolder getTrash() throws ServiceException {
-    return getFolderById(ZFolder.ID_TRASH);
-  }
-
-  public ZFolder getSpam() throws ServiceException {
-    return getFolderById(ZFolder.ID_SPAM);
-  }
-
-  public ZFolder getJunk() throws ServiceException {
-    return getFolderById(ZFolder.ID_SPAM);
-  }
-
-  public ZFolder getSent() throws ServiceException {
-    return getFolderById(ZFolder.ID_SENT);
-  }
-
-  public ZFolder getDrafts() throws ServiceException {
-    return getFolderById(ZFolder.ID_DRAFTS);
-  }
-
-  public ZFolder getContacts() throws ServiceException {
-    return getFolderById(ZFolder.ID_CONTACTS);
-  }
-
-  public ZFolder getCalendar() throws ServiceException {
-    return getFolderById(ZFolder.ID_CALENDAR);
-  }
-
-  public ZFolder getAutoContacts() throws ServiceException {
-    return getFolderById(ZFolder.ID_AUTO_CONTACTS);
-  }
-
-  public ZFolder getChats() throws ServiceException {
-    return getFolderById(ZFolder.ID_CHATS);
-  }
-
-  public ZFolder getArchive() throws ServiceException {
-    return getFolderById(ZFolder.ID_ARCHIVE);
-  }
-  /**
-   * find the folder with the specified id.
-   *
-   * @param id id of folder
-   * @return ZFolder if found, null otherwise.
-   * @throws ServiceException on error
-   */
-  public ZFolder getFolderById(String id) throws ServiceException {
-    populateFolderCache();
-    ZItem item = mItemCache.getById(id);
-    if (item == null && mUserRoot != null) {
-      // try rebuilding folder cache
-      addIdMappings(mUserRoot);
-    }
-    item = mItemCache.getById(id);
-    if (item == null) {
-      /* sometimes when working on behalf of, we're getting just by item id but the
-       * cache has fully qualified keys.  Or sometimes it is the other way around.
-       */
-      try {
-        String ident = ItemIdentifier.asSimplestString(id, this.getAccountId());
-        if (!id.equals(ident)) {
-          item = mItemCache.getById(ident);
-        }
-      } catch (ServiceException e) {
-        // This can be raised when constructing an ItemIdentifier with a folder name; e.g., "INBOX"
-        if (!(e.getCause() instanceof NumberFormatException)) {
-          throw e;
-        }
-      }
-    }
-    if (!(item instanceof ZFolder)) {
-      return null;
-    }
-    ZFolder folder = (ZFolder) item;
-    return folder.isHierarchyPlaceholder() ? null : folder;
-  }
-
-  /**
-   * @param id - String representation of integer ID of the folder in its mailbox
-   * @return FolderStore or null
-   */
-  @Override
-  public FolderStore getFolderById(OpContext octxt, String id) throws ServiceException {
-    return getFolderById(id);
-  }
-
-  /**
-   * find the folder with the specified UUID.
-   *
-   * @param uuid UUID of folder
-   * @return ZFolder if found, null otherwise.
-   * @throws ServiceException on error
-   */
-  public ZFolder getFolderByUuid(String uuid) throws ServiceException {
-    populateFolderCache();
-    ZItem item = mItemCache.getByUuid(uuid);
-    if (!(item instanceof ZFolder)) {
-      return null;
-    }
-    ZFolder folder = (ZFolder) item;
-    return folder.isHierarchyPlaceholder() ? null : folder;
-  }
-
-  /**
-   * find the folder with the specified path/id. Look up by path first, then id if path not found.
-   *
-   * @param pathOrId path or id of folder
-   * @return ZFolder if found, null otherwise.
-   * @throws ServiceException on error
-   */
-  public ZFolder getFolder(String pathOrId) throws ServiceException {
-    ZFolder result = getFolderByPath(pathOrId);
-    return result != null ? result : getFolderById(pathOrId);
-  }
-
-  /**
-   * always bypass caching and issues a GetFolderRequest
-   *
-   * @param id
-   * @return
-   * @throws ServiceException
-   */
-  public ZFolder getFolderRequestById(String id) throws ServiceException {
-    Element req =
-        newRequestElement(MailConstants.GET_FOLDER_REQUEST)
-            .addAttribute(MailConstants.A_VISIBLE, true);
-    req.addNonUniqueElement(MailConstants.E_FOLDER).addAttribute(MailConstants.A_FOLDER, id);
-
-    Element response = invoke(req);
-    Element eFolder = response.getOptionalElement(MailConstants.E_FOLDER);
-    if (eFolder == null) {
-      eFolder = response.getOptionalElement(MailConstants.E_MOUNT);
-    }
-    if (eFolder == null) {
-      return null;
-    }
-
-    ZFolder folder = new ZFolder(eFolder, null, this);
-    return folder.isHierarchyPlaceholder() ? null : folder;
-  }
-
-  /**
-   * to be backward compatible with YCal which currently calls this method. should switch to
-   * getFolderRequestById
-   *
-   * <p>delete this methods when it's time
-   *
-   * @param id
-   * @return
-   * @throws ServiceException
-   */
-  public ZFolder getFolderRequest(String id) throws ServiceException {
-    return getFolderRequestById(id);
-  }
-
-  /** always bypass caching and issues a GetFolderRequest */
-  public ZSharedFolder getSharedFolderById(String id) throws ServiceException {
-    GetFolderRequest req = new GetFolderRequest(GetFolderSpec.forID(id));
-    req.setVisible(true);
-    GetFolderResponse resp = invokeJaxb(req);
-    Folder folderInfo = resp.getFolder();
-    ZSharedFolder folder = new ZSharedFolder(folderInfo, null /* parent */, id, this);
-    return folder.isHierarchyPlaceholder() ? null : folder;
-  }
-
-  /**
-   * Returns all folders and subfolders in this mailbox.
-   *
-   * @throws ServiceException on error
-   * @return all folders and subfolders in this mailbox
-   */
-  public List<ZFolder> getAllFolders() throws ServiceException {
-    populateFolderCache();
-    List<ZFolder> allFolders = new ArrayList<>();
-    if (getUserRoot() != null) {
-      addSubFolders(getUserRoot(), allFolders);
-    }
-    return allFolders;
-  }
-
-  @Override
-  public List<FolderStore> getUserRootSubfolderHierarchy(OpContext ctxt) throws ServiceException {
-    List<FolderStore> folders = Lists.newArrayList(getAllFolders());
-    return folders;
-  }
-
-  private void addSubFolders(ZFolder folder, List<ZFolder> folderList) throws ServiceException {
-    if (!folder.isHierarchyPlaceholder()) {
-      folderList.add(folder);
-    }
-    for (ZFolder subFolder : folder.getSubFolders()) {
-      addSubFolders(subFolder, folderList);
-    }
   }
 
   public URI getTransportURI(String relativePath) throws ServiceException {
@@ -3699,17 +2362,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       String msg = String.format("Unable to get resource from '%s' : %s", uri, e.getMessage());
       throw ZClientException.IO_ERROR(msg, e);
     }
-  }
-
-  /**
-   * returns a rest URL relative to this mailbox.
-   *
-   * @param relativePath a relative path (i.e., "/Calendar", "Inbox?fmt=rss", etc).
-   * @return URI of path
-   * @throws ServiceException on error
-   */
-  public URI getRestURI(String relativePath) throws ServiceException {
-    return getRestURI(relativePath, null);
   }
 
   /**
@@ -3883,178 +2535,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  /**
-   * @param relativePath a relative path (i.e., "/Calendar", "Inbox?fmt=rss", etc).
-   * @param is the input stream to post
-   * @param closeIs whether to close the input stream when done
-   * @param length length of inputstream, or 0/-1 if length is unknown.
-   * @param contentType optional content-type header value (defaults to "application/octect-stream")
-   * @param msecTimeout connection timeout in milliseconds, or <tt>-1</tt> for no timeout
-   * @throws ServiceException on error
-   */
-  public void postRESTResource(
-      String relativePath,
-      InputStream is,
-      boolean closeIs,
-      long length,
-      String contentType,
-      int msecTimeout)
-      throws ServiceException {
-    postRESTResource(
-        relativePath, is, closeIs, length, contentType, false, false, msecTimeout, null);
-  }
-
-  /**
-   * find the search folder with the specified id.
-   *
-   * @param id id of folder
-   * @return ZSearchFolder if found, null otherwise.
-   * @throws ServiceException on error
-   */
-  public ZSearchFolder getSearchFolderById(String id) throws ServiceException {
-    populateFolderCache();
-    ZItem item = mItemCache.getById(id);
-    if (item instanceof ZSearchFolder) {
-      return (ZSearchFolder) item;
-    } else {
-      return null;
-    }
-  }
-
-  /**
-   * find the mountpoint with the specified id.
-   *
-   * @param id id of mountpoint
-   * @return ZMountpoint if found, null otherwise.
-   * @throws ServiceException on error
-   */
-  public ZMountpoint getMountpointById(String id) throws ServiceException {
-    populateFolderCache();
-    ZItem item = mItemCache.getById(id);
-    if (item instanceof ZMountpoint) {
-      return (ZMountpoint) item;
-    } else {
-      return null;
-    }
-  }
-
-  /**
-   * create a new sub folder of the specified parent folder.
-   *
-   * @param parentId parent folder id
-   * @param name name of new folder
-   * @param defaultView default view of new folder or null.
-   * @param color color of folder, or null to use default
-   * @param flags flags for folder, or null
-   * @return newly created folder
-   * @throws ServiceException on error
-   * @param url remote url for rss/atom/ics feeds
-   */
-  public ZFolder createFolder(
-      String parentId,
-      String name,
-      View defaultView,
-      Color color,
-      String flags,
-      String url)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.CREATE_FOLDER_REQUEST);
-    Element folderEl = req.addUniqueElement(MailConstants.E_FOLDER);
-    folderEl.addAttribute(MailConstants.A_NAME, name);
-    folderEl.addAttribute(MailConstants.A_FOLDER, parentId);
-    if (defaultView != null) {
-      folderEl.addAttribute(MailConstants.A_DEFAULT_VIEW, defaultView.name());
-    }
-    if (color != null) {
-      if (StringUtil.equal(color.getName(), Color.RGBCOLOR)) {
-        folderEl.addAttribute(MailConstants.A_RGB, color.getRgbColorValue());
-      } else {
-        folderEl.addAttribute(MailConstants.A_COLOR, color.getValue());
-      }
-    }
-    if (flags != null) {
-      folderEl.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-    if (url != null && url.length() > 0) {
-      folderEl.addAttribute(MailConstants.A_URL, url);
-    }
-    Element newFolderEl = invoke(req).getElement(MailConstants.E_FOLDER);
-    ZFolder newFolder = getFolderById(newFolderEl.getAttribute(MailConstants.A_ID));
-    return newFolder != null ? newFolder : new ZFolder(newFolderEl, null, this);
-  }
-
-  @Override
-  public void createFolderForMsgs(OpContext octxt, String path) throws ServiceException {
-    createFolder(null, path, View.message, Color.DEFAULTCOLOR, null, null);
-  }
-
-  /**
-   * create a new sub folder of the specified parent folder.
-   *
-   * @param parentId parent folder id
-   * @param name name of new folder
-   * @param query search query (required)
-   * @param types comma-sep list of types to search for. Use null for default value.
-   * @param sortBy how to sort the result. Use null for default value.
-   * @see {@link ZSearchParams#TYPE_MESSAGE}
-   * @return newly created search folder
-   * @throws ServiceException on error
-   * @param color color of folder
-   */
-  public ZSearchFolder createSearchFolder(
-      String parentId,
-      String name,
-      String query,
-      String types,
-      SearchSortBy sortBy,
-      Color color)
-      throws ServiceException {
-    NewSearchFolderSpec spec = NewSearchFolderSpec.forNameQueryAndFolder(name, query, parentId);
-    if (color != null) {
-      if (StringUtil.equal(color.getName(), Color.RGBCOLOR)) {
-        spec.setRgb(color.getRgbColorValue());
-      } else {
-        spec.setColor((byte) color.getValue());
-      }
-    }
-    spec.setSearchTypes(types);
-    if (sortBy != null) {
-      spec.setSortBy(sortBy.name());
-    }
-    CreateSearchFolderResponse resp = this.invokeJaxb(new CreateSearchFolderRequest(spec));
-    ZSearchFolder newSearch = getSearchFolderById(resp.getSearchFolder().getId());
-    return newSearch != null ? newSearch : new ZSearchFolder(resp.getSearchFolder(), null, this);
-  }
-
-  /**
-   * modify a search folder.
-   *
-   * @param id id of search folder
-   * @param query search query or null to leave unchanged.
-   * @param types new types or null to leave unchanged.
-   * @param sortBy new sortBy or null to leave unchanged
-   * @return modified search folder
-   * @throws ServiceException on error
-   */
-  public ZSearchFolder modifySearchFolder(
-      String id, String query, String types, SearchSortBy sortBy) throws ServiceException {
-    Element req = newRequestElement(MailConstants.MODIFY_SEARCH_FOLDER_REQUEST);
-    Element folderEl = req.addUniqueElement(MailConstants.E_SEARCH);
-    folderEl.addAttribute(MailConstants.A_ID, id);
-    if (query != null) {
-      folderEl.addAttribute(MailConstants.A_QUERY, query);
-    }
-    if (types != null) {
-      folderEl.addAttribute(MailConstants.A_SEARCH_TYPES, types);
-    }
-    if (sortBy != null) {
-      folderEl.addAttribute(MailConstants.A_SORTBY, sortBy.name());
-    }
-    invoke(req);
-    // this assumes notifications will modify the search folder
-    return getSearchFolderById(id);
-  }
-
   public static class ZActionResult {
     private final String mIds;
     private final Element mResponse;
@@ -4068,14 +2548,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       mResponse = response;
     }
 
-    public String getIds() {
-      return mIds;
-    }
-
-    public String[] getIdsAsArray() {
-      return mIds.split(",");
-    }
-
     @Override
     public String toString() {
       return String.format("[ZActionResult %s]", mIds);
@@ -4086,95 +2558,12 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  private Element folderAction(String op, String ids) {
+  Element folderAction(String op, String ids) {
     Element req = newRequestElement(MailConstants.FOLDER_ACTION_REQUEST);
     Element actionEl = req.addUniqueElement(MailConstants.E_ACTION);
     actionEl.addAttribute(MailConstants.A_ID, ids);
     actionEl.addAttribute(MailConstants.A_OPERATION, op);
     return actionEl;
-  }
-
-  /**
-   * sets or unsets the folder's checked state in the UI
-   *
-   * @param ids ids of folder to check
-   * @param checked checked/unchecked
-   * @throws ServiceException on error
-   * @return action result
-   */
-  public ZActionResult modifyFolderChecked(String ids, boolean checked) throws ServiceException {
-    return doAction(folderAction(checked ? "check" : "!check", ids));
-  }
-
-  /**
-   * modifies the folder's color
-   *
-   * @param ids ids to modify
-   * @param color new color
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult modifyFolderColor(String ids, Color color) throws ServiceException {
-    return doAction(
-        folderAction("color", ids).addAttribute(MailConstants.A_COLOR, color.getValue()));
-  }
-
-  /**
-   * hard delete the folder, all items in folder and all sub folders
-   *
-   * @param ids ids to delete
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult deleteFolder(String ids) throws ServiceException {
-    return doAction(folderAction("delete", ids));
-  }
-
-  @Override
-  public void deleteFolder(OpContext octxt, String itemId) throws ServiceException {
-    deleteFolder(itemId);
-  }
-
-  /**
-   * move the folder to the Trash, marking all contents as read and renaming the folder if a folder
-   * by that name is already present in the Trash
-   *
-   * @param ids ids to delete
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult trashFolder(String ids) throws ServiceException {
-    return doAction(folderAction("trash", ids));
-  }
-
-  /**
-   * hard delete all items in folder and sub folders (doesn't delete the folder itself)
-   *
-   * @param ids ids of folders to empty
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult emptyFolder(String ids) throws ServiceException {
-    return emptyFolder(ids, true);
-  }
-
-  /**
-   * hard delete all items in folder (doesn't delete the folder itself) deletes subfolders contained
-   * in the specified folder(s) if <tt>subfolders</tt> is set
-   *
-   * @param ids ids of folders to empty
-   * @param subfolders whether to delete subfolders of this folder
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult emptyFolder(String ids, boolean subfolders) throws ServiceException {
-    return doAction(folderAction("empty", ids).addAttribute(MailConstants.A_RECURSIVE, subfolders));
-  }
-
-  @Override
-  public void emptyFolder(OpContext octxt, String folderId, boolean removeSubfolders)
-      throws ServiceException {
-    emptyFolder(folderId, removeSubfolders);
   }
 
   /**
@@ -4185,282 +2574,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   public void emptyDumpster() throws ServiceException {
     Element req = newRequestElement(MailConstants.EMPTY_DUMPSTER_REQUEST);
     invoke(req);
-  }
-
-  /**
-   * mark all items in folder as read
-   *
-   * @param ids ids of folders to mark as read
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult markFolderRead(String ids) throws ServiceException {
-    return doAction(folderAction("read", ids));
-  }
-
-  /**
-   * add the contents of the remote feed at target-url to the folder (one time action)
-   *
-   * @param id of folder to import into
-   * @param url url to import
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult importURLIntoFolder(String id, String url) throws ServiceException {
-    return doAction(folderAction("import", id).addAttribute(MailConstants.A_URL, url));
-  }
-
-  /**
-   * move the folder to be a child of {target-folder}
-   *
-   * @param id folder id to move
-   * @param targetFolderId id of target folder
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult moveFolder(String id, String targetFolderId) throws ServiceException {
-    return doAction(folderAction("move", id).addAttribute(MailConstants.A_FOLDER, targetFolderId));
-  }
-
-  /**
-   * change the folder's name; if new name begins with '/', the folder is moved to the new path and
-   * any missing path elements are created
-   *
-   * @param id id of folder to rename
-   * @param name new name
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult renameFolder(String id, String name) throws ServiceException {
-    return renameFolder(id, name, null);
-  }
-
-  @Override
-  public void renameFolder(OpContext octxt, FolderStore folder, String path)
-      throws ServiceException {
-    renameFolder(folder.getFolderIdAsString(), path);
-  }
-
-  /**
-   * changes the folder's name and moves it be a child of the given target folder.
-   *
-   * @param id folder id
-   * @param name new name
-   * @param targetFolderId new parent, or <tt>null</tt> to keep the current parent
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult renameFolder(String id, String name, String targetFolderId)
-      throws ServiceException {
-    Element folderAction = folderAction("rename", id);
-    folderAction.addAttribute(MailConstants.A_NAME, name);
-    if (targetFolderId != null) {
-      folderAction.addAttribute(MailConstants.A_FOLDER, targetFolderId);
-    }
-    return doAction(folderAction);
-  }
-
-  /**
-   * sets or unsets the folder's exclude from free busy state
-   *
-   * @param ids folder id
-   * @param state exclude/not-exclude
-   * @throws ServiceException on error
-   * @return action result
-   */
-  public ZActionResult modifyFolderExcludeFreeBusy(String ids, boolean state)
-      throws ServiceException {
-    return doAction(folderAction("fb", ids).addAttribute(MailConstants.A_EXCLUDE_FREEBUSY, state));
-  }
-
-  /**
-   * @param folderId to modify
-   * @param granteeType type of grantee
-   * @param name of grantee
-   * @param perms permission mask ("rwid")
-   * @param args extra args
-   */
-  public ZActionResult modifyFolderGrant(
-      String folderId, GranteeType granteeType, String name, String perms, String args)
-      throws ServiceException {
-    return modifyFolderGrant(folderId, granteeType, false, name, perms, args);
-  }
-
-  /**
-   * @param folderId to modify
-   * @param granteeType type of grantee
-   * @param useId - false if granteeId is actually a name/email address
-   * @param granteeId of grantee
-   * @param perms permission mask ("rwid")
-   * @param args extra args
-   */
-  public ZActionResult modifyFolderGrant(
-      String folderId,
-      GranteeType granteeType,
-      boolean useId,
-      String granteeId,
-      String perms,
-      String args)
-      throws ServiceException {
-    Element action = folderAction("grant", folderId);
-    Element grant = action.addUniqueElement(MailConstants.E_GRANT);
-    grant.addAttribute(MailConstants.A_RIGHTS, perms);
-    if (useId) {
-      grant.addAttribute(MailConstants.A_ZIMBRA_ID, granteeId);
-    } else {
-      grant.addAttribute(MailConstants.A_DISPLAY, granteeId);
-    }
-    grant.addAttribute(MailConstants.A_DISPLAY, granteeId);
-    grant.addAttribute(MailConstants.A_GRANT_TYPE, granteeType.name());
-    if (args != null) {
-      if (granteeType == GranteeType.key) {
-        grant.addAttribute(MailConstants.A_ACCESSKEY, args);
-      } else {
-        grant.addAttribute(MailConstants.A_ARGS, args);
-      }
-    }
-    ZActionResult r = doAction(action);
-
-    /*
-     * for key grantee type, the accesskey is not encoded in the <notify>
-     * block in FolderAction or the <refresh> block for any calls.
-     * accesskey is only returned on explicit GetFolderRequest.
-     *
-     * add a convenient hack here so client does not have to call
-     * mbox.getFolderRequest after a modifyFolderGrant in order to get
-     * the (new or modified) accesskey.
-     */
-    if (granteeType == GranteeType.key) {
-      ZFolder folder = getFolderById(folderId);
-      for (ZGrant g : folder.getGrants()) {
-        if (g.getGranteeType() == GranteeType.key && g.getGranteeId().equals(granteeId)) {
-          String key = null;
-          Element eAction = r.getResponse().getOptionalElement(MailConstants.E_ACTION);
-          if (eAction != null) {
-            key = eAction.getAttribute(MailConstants.A_ACCESSKEY, null);
-          }
-          if (key != null) {
-            g.setAccessKey(key);
-          }
-          break;
-        }
-      }
-    }
-
-    return r;
-  }
-
-  /**
-   * @param perms permission mask ("rwid")
-   * @param args extra args
-   */
-  @Override
-  public void modifyFolderGrant(
-      OpContext ctxt,
-      FolderStore folder,
-      GrantGranteeType granteeType,
-      String granteeId,
-      String perms,
-      String args)
-      throws ServiceException {
-    modifyFolderGrant(
-        folder.getFolderIdAsString(),
-        GranteeType.fromCommon(granteeType),
-        true,
-        granteeId,
-        perms,
-        args);
-  }
-
-  /**
-   * revoke a grant
-   *
-   * @param folderId folder id to modify
-   * @param grantreeId zimbra ID
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult modifyFolderRevokeGrant(String folderId, String grantreeId)
-      throws ServiceException {
-    Element action = folderAction("!grant", folderId);
-    action.addAttribute(MailConstants.A_ZIMBRA_ID, grantreeId);
-    return doAction(action);
-  }
-
-  @Override
-  public void modifyFolderRevokeGrant(OpContext ctxt, String folderId, String granteeId)
-      throws ServiceException {
-    modifyFolderRevokeGrant(folderId, granteeId);
-  }
-
-  /**
-   * set the synchronization url on the folder to {target-url}, empty the folder, and synchronize
-   * the folder's contents to the remote feed, also sets {exclude-free-busy-boolean}
-   *
-   * @param id id of folder
-   * @param url new URL
-   * @return action result
-   * @throws ServiceException on error
-   */
-  public ZActionResult modifyFolderURL(String id, String url) throws ServiceException {
-    return doAction(folderAction("url", id).addAttribute(MailConstants.A_URL, url));
-  }
-
-  public ZActionResult updateFolder(
-      String id,
-      String name,
-      String parentId,
-      Color newColor,
-      String rgbColor,
-      String flags,
-      List<ZGrant> acl)
-      throws ServiceException {
-    Element action = folderAction("update", id);
-    if (name != null && name.length() > 0) {
-      action.addAttribute(MailConstants.A_NAME, name);
-    }
-    if (parentId != null && parentId.length() > 0) {
-      action.addAttribute(MailConstants.A_FOLDER, parentId);
-    }
-    if (newColor != null) {
-      action.addAttribute(MailConstants.A_COLOR, newColor.getValue());
-    }
-    if (rgbColor != null) {
-      action.addAttribute(MailConstants.A_RGB, rgbColor);
-    }
-    if (flags != null) {
-      action.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-    if (acl != null) {
-      Element aclEl = action.addNonUniqueElement(MailConstants.E_ACL);
-      for (ZGrant grant : acl) {
-        grant.toElement(aclEl);
-      }
-    }
-    return doAction(action);
-  }
-
-  /**
-   * sync the folder's contents to the remote feed specified by the folders URL
-   *
-   * @param ids folder id
-   * @throws ServiceException on error
-   * @return action result
-   */
-  public ZActionResult syncFolder(String ids) throws ServiceException {
-    return doAction(folderAction("sync", ids));
-  }
-
-  /**
-   * sets or unsets the folder's sync flag
-   *
-   * @param id folder id
-   * @param syncon turn sync flag on
-   * @throws ServiceException on error
-   * @return action result
-   */
-  public ZActionResult modifyFolderSyncFlag(String id, boolean syncon) throws ServiceException {
-    return doAction(folderAction(syncon ? "syncon" : "!syncon", id));
   }
 
   // ------------------------
@@ -4603,18 +2716,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   }
 
   /**
-   * @param type if non-null, clear only cached searches of the specified tape
-   */
-  public void clearSearchCache(String type) {
-    lock();
-    try {
-      mSearchPagerCache.clear(type);
-    } finally {
-      unlock();
-    }
-  }
-
-  /**
    * do a search conv
    *
    * @param convId id of conversation to search
@@ -4630,21 +2731,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return internalSearch(convId, params, true);
   }
 
-  public ZSearchPagerResult searchConversation(
-      String convId, ZSearchParams params, int page, boolean useCache, boolean useCursor)
-      throws ServiceException {
-    lock();
-    try {
-      if (params.getConvId() == null) {
-        params.setConvId(convId);
-      }
-      return mSearchConvPagerCache.search(this, params, page, useCache, useCursor);
-    } finally {
-      unlock();
-    }
-  }
-
-  private void populateFolderCache() throws ServiceException {
+  void populateFolderCache() throws ServiceException {
     if (mUserRoot != null) {
       if (alwaysRefreshFolders) {
         noOp();
@@ -4670,7 +2757,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  private void populateTagCache() throws ServiceException {
+  void populateTagCache() throws ServiceException {
     if (mNameToTag != null) {
       return;
     }
@@ -4682,20 +2769,18 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
 
     List<ZTag> tagList = new ArrayList<>();
-    if (!mNoTagCache) {
-      try {
-        Element response = invoke(newRequestElement(MailConstants.GET_TAG_REQUEST));
-        for (Element t : response.listElements(MailConstants.E_TAG)) {
-          tagList.add(new ZTag(t, this));
-        }
-      } catch (SoapFaultException sfe) {
-        if (!sfe.getCode().equals(ServiceException.PERM_DENIED)) {
-          throw sfe;
-        }
-      }
-    }
+		try {
+			Element response = invoke(newRequestElement(MailConstants.GET_TAG_REQUEST));
+			for (Element t : response.listElements(MailConstants.E_TAG)) {
+				tagList.add(new ZTag(t));
+			}
+		} catch (SoapFaultException sfe) {
+			if (!sfe.getCode().equals(ServiceException.PERM_DENIED)) {
+				throw sfe;
+			}
+		}
 
-    ZRefreshEvent event = new ZRefreshEvent(mSize, null, tagList);
+		ZRefreshEvent event = new ZRefreshEvent(mSize, null, tagList);
     for (ZEventHandler handler : mHandlers) {
       handler.handleRefresh(event, this);
     }
@@ -4712,100 +2797,17 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     invokeJaxb(new NoOpRequest());
   }
 
-  /** A blocking NoOpRequest which waits up to the specified timeout */
-  public void noOp(long timeout) throws ServiceException {
-    invokeJaxb(NoOpRequest.createWithWaitAndTimeout(true, timeout));
-  }
-
   public enum OwnerBy {
     BY_ID,
-    BY_NAME;
+    BY_NAME
 
-    public static OwnerBy fromString(String s) throws ServiceException {
-      try {
-        return OwnerBy.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        throw ZClientException.CLIENT_ERROR(
-            "invalid ownerBy: " + s + ", valid values: " + Arrays.asList(OwnerBy.values()), e);
-      }
-    }
-  }
+	}
 
   public enum SharedItemBy {
     BY_ID,
-    BY_PATH;
+    BY_PATH
 
-    public static SharedItemBy fromString(String s) throws ServiceException {
-      try {
-        return SharedItemBy.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        throw ZClientException.CLIENT_ERROR(
-            "invalid sharedItemBy: "
-                + s
-                + ", valid values: "
-                + Arrays.asList(SharedItemBy.values()),
-            e);
-      }
-    }
-  }
-
-  /**
-   * create a new mountpoint in the specified parent folder.
-   *
-   * @param parentId parent folder id
-   * @param name name of new folder
-   * @param defaultView default view of new folder.
-   * @param color
-   * @param flags
-   * @param ownerBy used to specify whether owner is an id or account name (email address)
-   * @param owner either the id or name of the owner
-   * @param itemBy used to specify whether sharedItem is an id or path to the shared item
-   * @param sharedItem either the id or path of the item
-   * @param reminderEnabled whether client should show reminders on appointments
-   * @return newly created folder
-   * @throws ServiceException on error
-   * @param color initial color
-   * @param flags initial flags
-   */
-  public ZMountpoint createMountpoint(
-      String parentId,
-      String name,
-      View defaultView,
-      Color color,
-      String flags,
-      OwnerBy ownerBy,
-      String owner,
-      SharedItemBy itemBy,
-      String sharedItem,
-      boolean reminderEnabled)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.CREATE_MOUNTPOINT_REQUEST);
-    Element linkEl = req.addUniqueElement(MailConstants.E_MOUNT);
-    linkEl.addAttribute(MailConstants.A_NAME, name);
-    linkEl.addAttribute(MailConstants.A_FOLDER, parentId);
-    if (defaultView != null) {
-      linkEl.addAttribute(MailConstants.A_DEFAULT_VIEW, defaultView.name());
-    }
-    if (color != null) {
-      if (StringUtil.equal(color.getName(), Color.RGBCOLOR)) {
-        linkEl.addAttribute(MailConstants.A_RGB, color.getRgbColorValue());
-      } else {
-        linkEl.addAttribute(MailConstants.A_COLOR, color.getValue());
-      }
-    }
-    if (flags != null) {
-      linkEl.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-    linkEl.addAttribute(
-        ownerBy == OwnerBy.BY_ID ? MailConstants.A_ZIMBRA_ID : MailConstants.A_OWNER_NAME, owner);
-    linkEl.addAttribute(
-        itemBy == SharedItemBy.BY_ID ? MailConstants.A_REMOTE_ID : MailConstants.A_PATH,
-        sharedItem);
-    linkEl.addAttribute(MailConstants.A_REMINDER, reminderEnabled);
-    Element newMountEl = invoke(req).getElement(MailConstants.E_MOUNT);
-    ZMountpoint newMount = getMountpointById(newMountEl.getAttribute(MailConstants.A_ID));
-    return newMount != null ? newMount : new ZMountpoint(newMountEl, null, this);
-  }
+	}
 
   /**
    * enable/disable displaying reminder for shared appointments
@@ -4841,93 +2843,27 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
   public static class ZSendMessageResponse {
 
-    private String mId;
+    private final String mId;
 
     public ZSendMessageResponse(String id) {
       mId = id;
     }
 
-    public String getId() {
-      return mId;
-    }
-
-    public void setId(String id) {
-      mId = id;
-    }
   }
 
   public static class ZOutgoingMessage {
     private List<ZEmailAddress> mAddresses;
     private String mSubject;
     private String mPriority;
-    private String mInReplyTo;
     private MessagePart mMessagePart;
     private String mAttachmentUploadId;
-    private List<AttachedMessagePart> mMessagePartsToAttach;
-    private List<String> mContactIdsToAttach;
-    private List<String> mMessageIdsToAttach;
-    private List<String> mDocIdsToAttach;
-    private String mOriginalMessageId;
     private String mMessageId;
-    private String mDraftMessageId;
     private String mReplyType;
     private String mIdentityId;
-
-    public static class AttachedMessagePart {
-      private String mMessageId;
-      private String mPartName;
-      private String mContentId;
-      private String mAttachmentId;
-
-      public AttachedMessagePart(String messageId, String partName, String contentId) {
-        mMessageId = messageId;
-        mPartName = partName;
-        mContentId = contentId;
-      }
-
-      public AttachedMessagePart(String attachmentId, String contentId) {
-        mAttachmentId = attachmentId;
-        mContentId = contentId;
-      }
-
-      public String getMessageId() {
-        return mMessageId;
-      }
-
-      public void setMessageId(String messageId) {
-        mMessageId = messageId;
-      }
-
-      public String getContentId() {
-        return mContentId;
-      }
-
-      public void setContentId(String contentId) {
-        mContentId = contentId;
-      }
-
-      public String getPartName() {
-        return mPartName;
-      }
-
-      public void setPartName(String partName) {
-        mPartName = partName;
-      }
-
-      public String getAttachmentId() {
-        return mAttachmentId;
-      }
-
-      public void setAttachmentId(String attachmentId) {
-        mAttachmentId = attachmentId;
-      }
-    }
 
     public static class MessagePart {
       private String mContentType;
       private final String mContent;
-      private List<MessagePart> mSubParts;
-      private List<AttachedMessagePart> mAttachSubParts;
 
       /**
        * create a new message part with the given content type and content.
@@ -4940,80 +2876,14 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
         mContentType = contentType;
       }
 
-      public MessagePart(
-          String contentType, String content, List<AttachedMessagePart> attachSubParts) {
-        mContent = content;
-        mContentType = contentType;
-        mAttachSubParts = attachSubParts;
-      }
-
-      public MessagePart(String contentType, MessagePart... parts) {
-        mContent = null;
-        mContentType = contentType;
-        mSubParts = new ArrayList<>();
-        mSubParts.addAll(Arrays.asList(parts));
-      }
-
-      public String getContentType() {
-        return mContentType;
-      }
-
-      public void setContentType(String contentType) {
-        mContentType = contentType;
-      }
-
-      public String getContent() {
-        return mContent;
-      }
-
-      public void setContent(String content) {
-        mContentType = content;
-      }
-
-      public List<MessagePart> getSubParts() {
-        return mSubParts;
-      }
-
-      public void setSubParts(List<MessagePart> subParts) {
-        mSubParts = subParts;
-      }
-
-      public List<AttachedMessagePart> getAttachSubParts() {
-        return mAttachSubParts;
-      }
-
-      public void setAttachSubParts(List<AttachedMessagePart> attachSubParts) {
-        mAttachSubParts = attachSubParts;
-      }
-
-      public Element toElement(Element parent) {
+			public Element toElement(Element parent) {
         Element mpEl = parent.addNonUniqueElement(MailConstants.E_MIMEPART);
         mpEl.addAttribute(MailConstants.A_CONTENT_TYPE, mContentType);
         if (mContent != null) {
           mpEl.addNonUniqueElement(MailConstants.E_CONTENT).setText(mContent);
         }
-        if (mSubParts != null) {
-          for (MessagePart subPart : mSubParts) {
-            subPart.toElement(mpEl);
-          }
-        }
 
-        if (mAttachSubParts != null) {
-
-          for (AttachedMessagePart subPart : mAttachSubParts) {
-            Element e = parent.addNonUniqueElement(MailConstants.E_MIMEPART);
-            e.addAttribute(MailConstants.A_CONTENT_ID, subPart.getContentId());
-            Element attach = e.addNonUniqueElement(MailConstants.E_ATTACH);
-            if (subPart.getMessageId() != null) {
-              Element el = attach.addNonUniqueElement(MailConstants.E_MIMEPART);
-              el.addAttribute(MailConstants.A_MESSAGE_ID, subPart.getMessageId());
-              el.addAttribute(MailConstants.A_PART, subPart.getPartName());
-            } else {
-              attach.addAttribute(MailConstants.A_ATTACHMENT_ID, subPart.getAttachmentId());
-            }
-          }
-        }
-        return mpEl;
+				return mpEl;
       }
     }
 
@@ -5033,14 +2903,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       mAttachmentUploadId = attachmentUploadId;
     }
 
-    public List<String> getContactIdsToAttach() {
-      return mContactIdsToAttach;
-    }
-
-    public void setContactIdsToAttach(List<String> contactIdsToAttach) {
-      mContactIdsToAttach = contactIdsToAttach;
-    }
-
     public MessagePart getMessagePart() {
       return mMessagePart;
     }
@@ -5049,55 +2911,15 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       mMessagePart = messagePart;
     }
 
-    public List<AttachedMessagePart> getMessagePartsToAttach() {
-      return mMessagePartsToAttach;
-    }
-
-    public void setMessagePartsToAttach(List<AttachedMessagePart> messagePartsToAttach) {
-      mMessagePartsToAttach = messagePartsToAttach;
-    }
-
-    public String getOriginalMessageId() {
-      return mOriginalMessageId;
-    }
-
-    public void setOriginalMessageId(String originalMessageId) {
-      mOriginalMessageId = originalMessageId;
-    }
-
     public String getMessageId() {
       return mMessageId;
     }
 
-    public void setMessageId(String messageId) {
-      mMessageId = messageId;
-    }
-
-    public String getDraftMessageId() {
-      return mDraftMessageId;
-    }
-
-    public void setDraftMessageId(String draftMessageId) {
-      mDraftMessageId = draftMessageId;
-    }
-
-    public String getInReplyTo() {
-      return mInReplyTo;
-    }
-
-    public void setInReplyTo(String inReplyTo) {
-      mInReplyTo = inReplyTo;
-    }
-
-    public String getReplyType() {
+		public String getReplyType() {
       return mReplyType;
     }
 
-    public void setReplyType(String replyType) {
-      mReplyType = replyType;
-    }
-
-    public String getSubject() {
+		public String getSubject() {
       return mSubject;
     }
 
@@ -5109,51 +2931,12 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       return mPriority;
     }
 
-    public void setPriority(String priority) {
-      mPriority = priority;
-    }
-
-    public List<String> getMessageIdsToAttach() {
-      return mMessageIdsToAttach;
-    }
-
-    public void setMessageIdsToAttach(List<String> messageIdsToAttach) {
-      mMessageIdsToAttach = messageIdsToAttach;
-    }
-
-    public String getIdentityId() {
-      return mIdentityId;
-    }
-
-    public void setIdentityId(String id) {
-      mIdentityId = id;
-    }
-
-    public List<String> getDocIdsToAttach() {
-      return mDocIdsToAttach;
-    }
-
-    public void setDocIdsToAttach(List<String> docIdsToAttach) {
-      mDocIdsToAttach = docIdsToAttach;
-    }
-
-    public List<AttachedMessagePart> getInlineMessagePartsToAttach() {
-      List<AttachedMessagePart> attachments = new ArrayList<>();
-      if (!ListUtil.isEmpty(mMessagePartsToAttach)) {
-        for (AttachedMessagePart part : mMessagePartsToAttach) {
-          if (part.getContentId() != null && !part.getContentId().equals("")) {
-            attachments.add(part);
-          }
-        }
-      }
-      return attachments;
-    }
-  }
+	}
 
   public Element getMessageElement(Element req, ZOutgoingMessage message, ZMountpoint mountpoint) {
     Element m = req.addNonUniqueElement(MailConstants.E_MSG);
 
-    String id = message.getOriginalMessageId();
+    String id = null;
     if (mountpoint != null) {
       // Use normalized id for a shared folder
       int idx = id.indexOf(":");
@@ -5170,7 +2953,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       m.addAttribute(MailConstants.A_ID, msgId);
     }
 
-    String draftId = message.getDraftMessageId();
+    String draftId = null;
     if (draftId != null) {
       m.addAttribute(MailConstants.A_DRAFT_ID, draftId);
     }
@@ -5207,10 +2990,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       m.addAttribute(MailConstants.A_FLAGS, message.getPriority());
     }
 
-    if (message.getInReplyTo() != null) {
-      m.addNonUniqueElement(MailConstants.E_IN_REPLY_TO).setText(message.getInReplyTo());
-    }
-
     if (message.getMessagePart() != null) {
       message.getMessagePart().toElement(m);
     }
@@ -5221,54 +3000,18 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       attach = m.addNonUniqueElement(MailConstants.E_ATTACH);
       attach.addAttribute(MailConstants.A_ATTACHMENT_ID, message.getAttachmentUploadId());
     }
-
-    if (message.getMessageIdsToAttach() != null) {
-      if (attach == null) {
-        attach = m.addNonUniqueElement(MailConstants.E_ATTACH);
-      }
-      for (String mid : message.getMessageIdsToAttach()) {
-        attach.addNonUniqueElement(MailConstants.E_MSG).addAttribute(MailConstants.A_ID, mid);
-      }
-    }
-    if (message.getDocIdsToAttach() != null) {
-      if (attach == null) {
-        attach = m.addNonUniqueElement(MailConstants.E_ATTACH);
-      }
-      for (String did : message.getDocIdsToAttach()) {
-        attach.addNonUniqueElement(MailConstants.E_DOC).addAttribute(MailConstants.A_ID, did);
-      }
-    }
-    if (message.getContactIdsToAttach() != null) {
-      if (attach == null) attach = m.addNonUniqueElement(MailConstants.E_ATTACH);
-      for (String cid : message.getContactIdsToAttach()) {
-        attach.addNonUniqueElement(MailConstants.E_CONTACT).addAttribute(MailConstants.A_ID, cid);
-      }
-    }
-    if (message.getMessagePartsToAttach() != null) {
-      if (attach == null) {
-        attach = m.addNonUniqueElement(MailConstants.E_ATTACH);
-      }
-      for (AttachedMessagePart part : message.getMessagePartsToAttach()) {
-        if (part.getContentId() == null || part.getContentId().equals("")) {
-          attach
-              .addNonUniqueElement(MailConstants.E_MIMEPART)
-              .addAttribute(MailConstants.A_MESSAGE_ID, part.getMessageId())
-              .addAttribute(MailConstants.A_PART, part.getPartName());
-        }
-      }
-    }
     return m;
   }
 
   private ZMountpoint getMountpoint(ZOutgoingMessage message) throws ServiceException {
     ZMountpoint mountpoint = null;
-    String oringinalId = message.getOriginalMessageId();
+    String oringinalId = null;
     if (oringinalId != null) {
       ZGetMessageParams params = new ZGetMessageParams();
       params.setId(oringinalId);
       params.setPart("");
       ZMessage original = getMessage(params);
-      ZFolder folder = getFolderById(original.getFolderId());
+      ZFolder folder = new ZMailboxFolders(this).getFolderById(original.getFolderId());
       if (folder instanceof ZMountpoint) {
         mountpoint = (ZMountpoint) folder;
       }
@@ -5301,80 +3044,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return new ZSendMessageResponse(id);
   }
 
-  /**
-   * Saves a message draft.
-   *
-   * @param message the message
-   * @param existingDraftId id of existing draft or <tt>null</tt>
-   * @param folderId folder to save to or <tt>null</tt> to save to the <tt>Drafts</tt> folder
-   * @return the message
-   */
-  public ZMessage saveDraft(ZOutgoingMessage message, String existingDraftId, String folderId)
-      throws ServiceException {
-    return saveDraft(message, existingDraftId, folderId, 0);
-  }
-
-  /**
-   * Saves a message draft.
-   *
-   * @param message the message
-   * @param existingDraftId id of existing draft or <tt>null</tt>
-   * @param folderId folder to save to or <tt>null</tt> to save to the <tt>Drafts</tt> folder
-   * @param autoSendTime time in UTC millis at which the draft should be auto-sent by the server.
-   *     zero value implies a normal draft, i.e. no auto-send intended.
-   * @return the message
-   */
-  public ZMessage saveDraft(
-      ZOutgoingMessage message, String existingDraftId, String folderId, long autoSendTime)
-      throws ServiceException {
-    lock();
-    try {
-      Element req = newRequestElement(MailConstants.SAVE_DRAFT_REQUEST);
-
-      ZMountpoint mountpoint = getMountpoint(message);
-      Element m = getMessageElement(req, message, mountpoint);
-
-      if (existingDraftId != null && existingDraftId.length() > 0) {
-        mMessageCache.remove(existingDraftId);
-        m.addAttribute(MailConstants.A_ID, existingDraftId);
-      }
-
-      if (folderId != null) {
-        m.addAttribute(MailConstants.A_FOLDER, folderId);
-      }
-
-      if (autoSendTime != 0) {
-        m.addAttribute(MailConstants.A_AUTO_SEND_TIME, autoSendTime);
-      }
-
-      if (message.getIdentityId() != null) {
-        m.addAttribute(MailConstants.A_IDENTITY_ID, message.getIdentityId());
-      }
-      m.addAttribute(MailConstants.A_WANT_IMAP_UID, true);
-
-      String requestedAccountId = mountpoint == null ? null : mGetInfoResult.getId();
-      return new ZMessage(invoke(req, requestedAccountId).getElement(MailConstants.E_MSG), this);
-    } finally {
-      unlock();
-    }
-  }
-
-  public CheckSpellingResponse checkSpelling(String text) throws ServiceException {
-    return checkSpelling(text, null, null);
-  }
-
-  public CheckSpellingResponse checkSpelling(String text, String dictionary)
-      throws ServiceException {
-    return checkSpelling(text, dictionary, null);
-  }
-
-  public CheckSpellingResponse checkSpelling(String text, String dictionary, List<String> ignore)
-      throws ServiceException {
-    String ignoreList = (ignore == null ? null : StringUtil.join(",", ignore));
-    CheckSpellingRequest req = new CheckSpellingRequest(dictionary, ignoreList, text);
-    return invokeJaxb(req);
-  }
-
   public void createIdentity(ZIdentity identity) throws ServiceException {
     Element req = newRequestElement(AccountConstants.CREATE_IDENTITY_REQUEST);
     identity.toElement(req);
@@ -5404,102 +3073,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     Element req = newRequestElement(AccountConstants.MODIFY_IDENTITY_REQUEST);
     identity.toElement(req);
     invoke(req);
-  }
-
-  /**
-   * Creates a data source.
-   *
-   * @return the new data source id
-   */
-  public String createDataSource(ZDataSource source) throws ServiceException {
-    CreateDataSourceRequest req = new CreateDataSourceRequest();
-    DataSource jaxbObj = source.toJaxb();
-    req.setDataSource(jaxbObj);
-    CreateDataSourceResponse resp = invokeJaxb(req);
-    return resp.getDataSource().getId();
-  }
-
-  /**
-   * Tests a data source.
-   *
-   * @return <tt>null</tt> on success, or the error string on failure
-   */
-  public String testDataSource(ZDataSource source) throws ServiceException {
-    TestDataSourceRequest req = new TestDataSourceRequest();
-    DataSource jaxbObj = source.toJaxb();
-    req.setDataSource(jaxbObj);
-    TestDataSourceResponse resp = invokeJaxb(req);
-    List<TestDataSource> dataSources = resp.getDataSources();
-    int success = 0;
-    if (dataSources.size() > 0 && dataSources.get(0) != null) {
-      TestDataSource ds = dataSources.get(0);
-      success = ds.getSuccess();
-      if (success < 1) {
-        return ds.getError();
-      } else {
-        return null;
-      }
-    }
-    return null;
-  }
-
-  public List<ZDataSource> getAllDataSources() throws ServiceException {
-    GetDataSourcesResponse res = invokeJaxb(new GetDataSourcesRequest());
-    List<ZDataSource> result = new ArrayList<>();
-    for (DataSource ds : res.getDataSources()) {
-      if (ds instanceof Pop3DataSource) {
-        result.add(new ZPop3DataSource((Pop3DataSource) ds));
-      } else if (ds instanceof ImapDataSource) {
-        result.add(new ZImapDataSource((ImapDataSource) ds));
-      } else if (ds instanceof CalDataSource) {
-        result.add(new ZCalDataSource((CalDataSource) ds));
-      } else if (ds instanceof RssDataSource) {
-        result.add(new ZRssDataSource((RssDataSource) ds));
-      } else {
-        result.add(new ZDataSource(ds));
-      }
-    }
-    return result;
-  }
-
-  /**
-   * Gets a data source by id.
-   *
-   * @return the data source, or <tt>null</tt> if no data source with the given id exists
-   */
-  public ZDataSource getDataSourceById(String id) throws ServiceException {
-    for (ZDataSource ds : getAllDataSources()) {
-      if (ds.getId() != null && ds.getId().equals(id)) {
-        return ds;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Gets a data source by name.
-   *
-   * @return the data source, or <tt>null</tt> if no data source with the given name exists
-   */
-  public ZDataSource getDataSourceByName(String name) throws ServiceException {
-    for (ZDataSource ds : getAllDataSources()) {
-      if (ds.getName() != null && ds.getName().equals(name)) {
-        return ds;
-      }
-    }
-    return null;
-  }
-
-  public void modifyDataSource(ZDataSource source) throws ServiceException {
-    ModifyDataSourceRequest req = new ModifyDataSourceRequest();
-    req.setDataSource(source.toJaxb());
-    invokeJaxb(req);
-  }
-
-  public void deleteDataSource(ZDataSource source) throws ServiceException {
-    DeleteDataSourceRequest req = new DeleteDataSourceRequest();
-    req.addDataSource(source.toJaxbNameOrId());
-    invokeJaxb(req);
   }
 
   public ZFilterRules getIncomingFilterRules() throws ServiceException {
@@ -5540,131 +3113,12 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     outgoingRules = new ZFilterRules(rules);
   }
 
-  public void deleteDataSource(DataSourceBy by, String key) throws ServiceException {
-    Element req = newRequestElement(MailConstants.DELETE_DATA_SOURCE_REQUEST);
-    if (by == DataSourceBy.name) {
-      req.addUniqueElement(MailConstants.E_DS).addAttribute(MailConstants.A_NAME, key);
-    } else if (by == DataSourceBy.id) {
-      req.addUniqueElement(MailConstants.E_DS).addAttribute(MailConstants.A_ID, key);
-    } else {
-      throw ServiceException.INVALID_REQUEST("must specify data source by id or name", null);
-    }
-    invoke(req);
-  }
-
-  public void importData(List<ZDataSource> sources) throws ServiceException {
-    ImportDataRequest req = new ImportDataRequest();
-    for (ZDataSource src : sources) {
-      req.addDataSource(src.toJaxbNameOrId());
-    }
-    invokeJaxb(req);
-  }
-
-  public static class ZImportStatus {
-    private final String mType;
-    private final boolean mIsRunning;
-    private final boolean mSuccess;
-    private final String mError;
-    private final String mId;
-
-    ZImportStatus(Element e) throws ServiceException {
-      mType = e.getName();
-      mId = e.getAttribute(MailConstants.A_ID);
-      mIsRunning = e.getAttributeBool(MailConstants.A_DS_IS_RUNNING, false);
-      mSuccess = e.getAttributeBool(MailConstants.A_DS_SUCCESS, true);
-      mError = e.getAttribute(MailConstants.A_DS_ERROR, null);
-    }
-
-    public String getType() {
-      return mType;
-    }
-
-    public String getId() {
-      return mId;
-    }
-
-    public boolean isRunning() {
-      return mIsRunning;
-    }
-
-    public boolean getSuccess() {
-      return mSuccess;
-    }
-
-    public String getError() {
-      return mError;
-    }
-  }
-
-  public List<ZImportStatus> getImportStatus() throws ServiceException {
-    Element req = newRequestElement(MailConstants.GET_IMPORT_STATUS_REQUEST);
-    Element response = invoke(req);
-    List<ZImportStatus> result = new ArrayList<>();
-    for (Element status : response.listElements()) {
-      result.add(new ZImportStatus(status));
-    }
-    return result;
-  }
-
-  /**
-   * modify prefs. The key in the map is the pref name, and the value should be a String[], a
-   * Collection of String objects, or a single String/Object.toString.
-   *
-   * @param prefs prefs to modify
-   * @throws ServiceException on error
-   */
-  public void modifyPrefs(Map<String, ? extends Object> prefs) throws ServiceException {
-    Element req = newRequestElement(AccountConstants.MODIFY_PREFS_REQUEST);
-    for (Entry<String, ? extends Object> entry : prefs.entrySet()) {
-      Object vo = entry.getValue();
-      if (vo instanceof String[]) {
-        String[] values = (String[]) vo;
-        for (String v : values) {
-          req.addKeyValuePair(entry.getKey(), v, AccountConstants.E_PREF, AccountConstants.A_NAME);
-        }
-      } else if (vo instanceof Collection) {
-        @SuppressWarnings("rawtypes")
-        Collection values = (Collection) vo;
-        for (Object v : values) {
-          req.addKeyValuePair(
-              entry.getKey(), v.toString(), AccountConstants.E_PREF, AccountConstants.A_NAME);
-        }
-      } else {
-        req.addKeyValuePair(
-            entry.getKey(), vo.toString(), AccountConstants.E_PREF, AccountConstants.A_NAME);
-      }
-    }
-    invoke(req);
-  }
-
-  public List<String> getAvailableLocales() throws ServiceException {
-    Element req = newRequestElement(AccountConstants.GET_AVAILABLE_LOCALES_REQUEST);
-    Element resp = invoke(req);
-    List<String> result = new ArrayList<>();
-    for (Element locale : resp.listElements(AccountConstants.E_LOCALE)) {
-      String id = locale.getAttribute(AccountConstants.A_ID, null);
-      if (id != null) {
-        result.add(id);
-      }
-    }
-    Collections.sort(result);
-    return result;
-  }
-
   public enum GalEntryType {
     account,
     resource,
-    all;
+    all
 
-    public static GalEntryType fromString(String s) throws ServiceException {
-      try {
-        return GalEntryType.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        throw ZClientException.CLIENT_ERROR(
-            "invalid GalType: " + s + ", valid values: " + Arrays.asList(GalEntryType.values()), e);
-      }
-    }
-  }
+	}
 
   public static class ZSearchGalResult {
     private final boolean mMore;
@@ -5680,67 +3134,10 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
       mType = type;
     }
 
-    public boolean getHasMore() {
-      return mMore;
-    }
-
     public List<ZContact> getContacts() {
       return mContacts;
     }
 
-    public String getQuery() {
-      return mQuery;
-    }
-
-    public GalEntryType getGalEntryType() {
-      return mType;
-    }
-  }
-
-  public void applyConditions(ArrayList<Object> conditions, Element parentCondition) {
-    for (Object condition : conditions) {
-      if (condition instanceof ArrayList) {
-        // Conditions
-        Element element =
-            parentCondition.addNonUniqueElement(AccountConstants.E_ENTRY_SEARCH_FILTER_MULTICOND);
-        element.addAttribute(AccountConstants.A_ENTRY_SEARCH_FILTER_OR, true);
-        applyConditions((ArrayList<Object>) condition, element);
-      }
-      if (condition instanceof String[]) {
-        String[] conditionAttr = (String[]) condition;
-        Element conditionElem =
-            parentCondition.addNonUniqueElement(AccountConstants.E_ENTRY_SEARCH_FILTER_SINGLECOND);
-        conditionElem.addAttribute(AccountConstants.A_ENTRY_SEARCH_FILTER_ATTR, conditionAttr[0]);
-        conditionElem.addAttribute(AccountConstants.A_ENTRY_SEARCH_FILTER_OP, conditionAttr[1]);
-        conditionElem.addAttribute(AccountConstants.A_ENTRY_SEARCH_FILTER_VALUE, conditionAttr[2]);
-      }
-    }
-  }
-
-  public ZSearchGalResult searchGal(String query, ArrayList<Object> conditions, GalEntryType type)
-      throws ServiceException {
-    Element req = newRequestElement(AccountConstants.SEARCH_GAL_REQUEST);
-    if (type != null) {
-      req.addAttribute(AccountConstants.A_TYPE, type.name());
-    }
-    req.addNonUniqueElement(AccountConstants.E_NAME).setText(query);
-
-    if (conditions.size() > 0) {
-      Element searchFilterElem = req.addNonUniqueElement(AccountConstants.E_ENTRY_SEARCH_FILTER);
-      Element condsElement =
-          searchFilterElem.addNonUniqueElement(AccountConstants.E_ENTRY_SEARCH_FILTER_MULTICOND);
-      condsElement.addAttribute(AccountConstants.A_ENTRY_SEARCH_FILTER_OR, false);
-
-      applyConditions(conditions, condsElement);
-    }
-
-    Element resp = invoke(req);
-    List<ZContact> contacts = new ArrayList<>();
-    for (Element contact : resp.listElements(MailConstants.E_CONTACT)) {
-      contacts.add(new ZContact(contact, true, this));
-    }
-    return new ZSearchGalResult(
-        contacts, resp.getAttributeBool(AccountConstants.A_MORE, false), query, type);
   }
 
   public ZSearchGalResult autoCompleteGal(String query, GalEntryType type, int limit)
@@ -5805,19 +3202,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
     public String getQuery() {
       return mQuery;
-    }
-  }
-
-  /**
-   * clear all entries in the appointment summary cache. This is normally handled automatically via
-   * notifications, except in the case of shared calendars.
-   */
-  public void clearApptSummaryCache() {
-    lock();
-    try {
-      mApptSummaryCache.clear();
-    } finally {
-      unlock();
     }
   }
 
@@ -5901,64 +3285,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
   }
 
   /**
-   * Validates the given set of folder ids. If a folder id corresponds to a mountpoint that is not
-   * accessible, that id is omitted from the returned list.
-   */
-  public String getValidFolderIds(String ids) throws ServiceException {
-    lock();
-    try {
-      if (StringUtil.isNullOrEmpty(ids)) {
-        return "";
-      }
-
-      // 1. Separate Local FolderIds and Remote FolderIds
-      // sbResult is a list of valid folderIds
-      // sbRemote is a list of mountpoints
-      Set<String> mountpointIds = new HashSet<>();
-      Set<String> validIds = new HashSet<>();
-
-      for (String id : ids.split(",")) {
-        ZFolder f = getFolderById(id);
-        if (f instanceof ZMountpoint) {
-          mountpointIds.add(id);
-        } else {
-          validIds.add(id);
-        }
-      }
-
-      // 2. Send a batch request GetFolderRequest with sbRemote as input
-      try {
-        Element batch = newRequestElement(ZimbraNamespace.E_BATCH_REQUEST);
-        // Element resp;
-        for (String id : mountpointIds) {
-          Element folderrequest = batch.addNonUniqueElement(MailConstants.GET_FOLDER_REQUEST);
-          Element e = folderrequest.addNonUniqueElement(MailConstants.E_FOLDER);
-          e.addAttribute(MailConstants.A_FOLDER, id);
-        }
-
-        Element resp = mTransport.invoke(batch);
-        // 3. Parse the response and add valid folderIds to sbResult.
-        for (Element e : resp.listElements()) {
-          if (e.getName().equals(MailConstants.GET_FOLDER_RESPONSE.getName())) {
-            boolean isBrokenMountpoint =
-                e.getElement(MailConstants.E_MOUNT).getAttributeBool(MailConstants.A_BROKEN, false);
-            if (!isBrokenMountpoint) {
-              String id = e.getElement(MailConstants.E_MOUNT).getAttribute(MailConstants.A_ID);
-              validIds.add(id);
-            }
-          }
-        }
-
-        return StringUtil.join(",", validIds);
-      } catch (IOException e) {
-        throw ZClientException.IO_ERROR("invoke " + e.getMessage(), e);
-      }
-    } finally {
-      unlock();
-    }
-  }
-
-  /**
    * @param query optional seach query to limit appts returend
    * @param startMsec starting time of range, in msecs
    * @param endMsec ending time of range, in msecs
@@ -6023,7 +3349,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
               new ZApptSummaryResult(startMsec, endMsec, folderId, timeZone, appts, query);
           summaries.add(result);
           folder2List.put(folderId, result);
-          ZFolder folder = targetId != null ? null : getFolderById(folderId);
+          ZFolder folder = targetId != null ? null : new ZMailboxFolders(this).getFolderById(folderId);
           if (folder instanceof ZMountpoint) {
             folderIdMapper.put(((ZMountpoint) folder).getCanonicalRemoteId(), folderId);
           } else if (targetId != null) {
@@ -6055,9 +3381,8 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
           ZSearchResult result = search(params);
           for (ZSearchHit hit : result.getHits()) {
             offset++;
-            if (hit instanceof ZAppointmentHit) {
-              ZAppointmentHit as = (ZAppointmentHit) hit;
-              String fid = folderIdMapper.get(as.getFolderId());
+            if (hit instanceof ZAppointmentHit as) {
+							String fid = folderIdMapper.get(as.getFolderId());
               if (fid == null) {
                 fid = as.getFolderId();
               }
@@ -6088,224 +3413,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  public static class ZAppointmentResult {
-
-    private final String mCalItemId;
-    private final String mInviteId;
-
-    public ZAppointmentResult(Element response) {
-      mCalItemId = response.getAttribute(MailConstants.A_CAL_ID, null);
-      mInviteId = response.getAttribute(MailConstants.A_CAL_INV_ID, null);
-    }
-
-    public String getCalItemId() {
-      return mCalItemId;
-    }
-
-    public String getInviteId() {
-      return mInviteId;
-    }
-  }
-
-  public ZAppointmentResult createAppointment(
-      String folderId, String flags, ZOutgoingMessage message, ZInvite invite, String optionalUid)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.CREATE_APPOINTMENT_REQUEST);
-
-    //noinspection UnusedDeclaration
-    Element mEl = getMessageElement(req, message, null);
-
-    if (flags != null) {
-      mEl.addAttribute(MailConstants.A_FLAGS, flags);
-    }
-
-    if (folderId != null) {
-      mEl.addAttribute(MailConstants.A_FOLDER, folderId);
-    }
-
-    Element invEl = invite.toElement(mEl);
-    if (optionalUid != null) {
-      invEl.addAttribute(MailConstants.A_UID, optionalUid);
-    }
-
-    return new ZAppointmentResult(invoke(req));
-  }
-
-  public ZAppointmentResult createAppointmentException(
-      String id,
-      String component,
-      ZDateTime exceptionId,
-      ZOutgoingMessage message,
-      ZInvite invite,
-      String optionalUid)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.CREATE_APPOINTMENT_EXCEPTION_REQUEST);
-
-    req.addAttribute(MailConstants.A_ID, id);
-    req.addAttribute(MailConstants.E_INVITE_COMPONENT, component);
-
-    Element mEl = getMessageElement(req, message, null);
-
-    Element invEl = invite.toElement(mEl);
-    Element compEl = invEl.getElement(MailConstants.E_INVITE_COMPONENT);
-    exceptionId.toElement(MailConstants.E_CAL_EXCEPTION_ID, compEl);
-
-    if (optionalUid != null) {
-      invEl.addAttribute(MailConstants.A_UID, optionalUid);
-    }
-
-    return new ZAppointmentResult(invoke(req));
-  }
-
-  public ZAppointmentResult modifyAppointment(
-      String id, String component, ZDateTime exceptionId, ZOutgoingMessage message, ZInvite invite)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.MODIFY_APPOINTMENT_REQUEST);
-
-    req.addAttribute(MailConstants.A_ID, id);
-    req.addAttribute(MailConstants.E_INVITE_COMPONENT, component);
-
-    Element mEl = getMessageElement(req, message, null);
-
-    Element invEl = invite.toElement(mEl);
-
-    if (exceptionId != null) {
-      Element compEl = invEl.getElement(MailConstants.E_INVITE_COMPONENT);
-      exceptionId.toElement(MailConstants.E_CAL_EXCEPTION_ID, compEl);
-    }
-
-    return new ZAppointmentResult(invoke(req));
-  }
-
-  public enum CancelRange {
-    THISANDFUTURE,
-    THISANDPRIOR
-  }
-
-  public void cancelAppointment(
-      String id,
-      String component,
-      ZTimeZone tz,
-      ZDateTime instance,
-      CancelRange range,
-      ZOutgoingMessage message)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.CANCEL_APPOINTMENT_REQUEST);
-
-    req.addAttribute(MailConstants.A_ID, id);
-    req.addAttribute(MailConstants.E_INVITE_COMPONENT, component);
-
-    if (tz != null) {
-      tz.toElement(req);
-    }
-
-    if (instance != null) {
-      Element instEl = instance.toElement(MailConstants.E_INSTANCE, req);
-      if (range != null) {
-        instEl.addAttribute(MailConstants.A_CAL_RANGE, range.name());
-      }
-    }
-
-    if (message != null) {
-      getMessageElement(req, message, null);
-    }
-
-    mMessageCache.remove(id);
-
-    invoke(req);
-  }
-
-  public static class ZSendInviteReplyResult {
-
-    public static final String STATUS_OK = "OK";
-    public static final String STATUS_OLD = "OLD";
-    public static final String STATUS_ALREADY_REPLIED = "ALREADY-REPLIED";
-    public static final String STATUS_FAIL = "FAIL";
-
-    private final String mStatus;
-
-    public ZSendInviteReplyResult(Element response) {
-      mStatus = response.getAttribute(MailConstants.A_STATUS, "OK");
-    }
-
-    public String getStatus() {
-      return mStatus;
-    }
-
-    public boolean isOk() {
-      return mStatus.equals(STATUS_OK);
-    }
-
-    public boolean isOld() {
-      return mStatus.equals(STATUS_OLD);
-    }
-
-    public boolean isAlreadyReplied() {
-      return mStatus.equals(STATUS_ALREADY_REPLIED);
-    }
-
-    public boolean isFail() {
-      return mStatus.equals(STATUS_FAIL);
-    }
-  }
-
-  public enum ReplyVerb {
-    ACCEPT,
-    COMPLETED,
-    DECLINE,
-    DELEGATED,
-    TENTATIVE;
-
-    public static ReplyVerb fromString(String s) throws ServiceException {
-      try {
-        return ReplyVerb.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        throw ZClientException.CLIENT_ERROR(
-            "invalid reply verb: " + s + ", valid values: " + Arrays.asList(ReplyVerb.values()), e);
-      }
-    }
-  }
-
-  public ZSendInviteReplyResult sendInviteReply(
-      String id,
-      String component,
-      ReplyVerb verb,
-      boolean updateOrganizer,
-      ZTimeZone tz,
-      ZDateTime instance,
-      ZOutgoingMessage message)
-      throws ServiceException {
-    Element req = newRequestElement(MailConstants.SEND_INVITE_REPLY_REQUEST);
-
-    req.addAttribute(MailConstants.A_ID, id);
-    req.addAttribute(MailConstants.A_CAL_COMPONENT_NUM, component);
-    req.addAttribute(MailConstants.A_VERB, verb.name());
-    req.addAttribute(MailConstants.A_CAL_UPDATE_ORGANIZER, updateOrganizer);
-
-    if (tz != null) {
-      tz.toElement(req);
-    }
-
-    if (instance != null) {
-      instance.toElement(MailConstants.E_CAL_EXCEPTION_ID, req);
-    }
-
-    if (message != null) {
-      getMessageElement(req, message, null);
-    }
-
-    mMessageCache.remove(id);
-
-    return new ZSendInviteReplyResult(invoke(req));
-  }
-
-  public ZAppointment getAppointment(String id) throws ServiceException {
-    Element req = newRequestElement(MailConstants.GET_APPOINTMENT_REQUEST);
-    req.addAttribute(MailConstants.A_ID, id);
-    req.addAttribute(MailConstants.A_SYNC, true);
-    return new ZAppointment(invoke(req).getElement(MailConstants.E_APPOINTMENT));
-  }
-
   public CalendarItemInfo getRemoteCalItemByUID(
       String requestedAccountId, String uid, boolean includeInvites, boolean includeContent)
       throws ServiceException {
@@ -6316,178 +3423,14 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return resp == null ? null : resp.getItem();
   }
 
-  public void clearMessageCache() {
-    mMessageCache.clear();
-  }
-
-  public void clearContactCache() {
-    mContactCache.clear();
-  }
-
-  public static class ZImportAppointmentsResult {
-
-    private final String mIds;
-    private final long mCount;
-
-    public ZImportAppointmentsResult(Element response) throws ServiceException {
-      mIds = response.getAttribute(MailConstants.A_ID, null);
-      mCount = response.getAttributeLong(MailConstants.A_NUM);
-    }
-
-    public String getIds() {
-      return mIds;
-    }
-
-    public long getCount() {
-      return mCount;
-    }
-  }
-
-  public ZImportAppointmentsResult importAppointments(
-      String folderId, String type, String attachmentId) throws ServiceException {
-    Element req = newRequestElement(MailConstants.IMPORT_APPOINTMENTS_REQUEST);
-    req.addAttribute(MailConstants.A_CONTENT_TYPE, type);
-    req.addAttribute(MailConstants.A_FOLDER, folderId);
-    Element content = req.addNonUniqueElement(MailConstants.E_CONTENT);
-    content.addAttribute(MailConstants.A_ATTACHMENT_ID, attachmentId);
-    return new ZImportAppointmentsResult(invoke(req).getElement(MailConstants.E_APPOINTMENT));
-  }
-
-  public static class ZGetFreeBusyResult {
-    private final String mId;
-    private final List<ZFreeBusyTimeSlot> mTimeSlots;
-
-    public ZGetFreeBusyResult(String id, List<ZFreeBusyTimeSlot> timeSlots) {
-      mId = id;
-      mTimeSlots = timeSlots;
-    }
-
-    public String getId() {
-      return mId;
-    }
-
-    public List<ZFreeBusyTimeSlot> getTimeSlots() {
-      return mTimeSlots;
-    }
-  }
-
   public enum ZFreeBusySlotType {
     FREE,
     BUSY,
     TENTATIVE,
     UNAVAILABLE,
-    NODATA;
+    NODATA
 
-    public static ZFreeBusySlotType fromString(String s) throws ServiceException {
-      try {
-        return ZFreeBusySlotType.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        throw ZClientException.CLIENT_ERROR(
-            "invalid free busy slot type: "
-                + s
-                + ", valid values: "
-                + Arrays.asList(ZFreeBusySlotType.values()),
-            e);
-      }
-    }
-  }
-
-  public static class ZFreeBusyTimeSlot {
-    private final ZFreeBusySlotType mType;
-    private final long mStart;
-    private final long mEnd;
-
-    public ZFreeBusyTimeSlot(ZFreeBusySlotType type, long start, long end) {
-      mType = type;
-      mStart = start;
-      mEnd = end;
-    }
-
-    public ZFreeBusySlotType getType() {
-      return mType;
-    }
-
-    public long getStartTime() {
-      return mStart;
-    }
-
-    public long getEndTime() {
-      return mEnd;
-    }
-  }
-
-  public List<ZGetFreeBusyResult> getFreeBusy(
-      String email, long startTime, long endTime, int folder) throws ServiceException {
-    Element req = newRequestElement(MailConstants.GET_FREE_BUSY_REQUEST);
-    req.addAttribute(MailConstants.A_CAL_START_TIME, startTime);
-    req.addAttribute(MailConstants.A_CAL_END_TIME, endTime);
-    Element userElem = req.addNonUniqueElement(MailConstants.E_FREEBUSY_USER);
-    userElem.addAttribute(MailConstants.A_NAME, email);
-    if (folder != CALENDAR_FOLDER_ALL) {
-      userElem.addAttribute(MailConstants.A_FOLDER, folder);
-    }
-    Element resp = invoke(req);
-    List<ZGetFreeBusyResult> result = new ArrayList<>();
-    for (Element user : resp.listElements(MailConstants.E_FREEBUSY_USER)) {
-      String userId = user.getAttribute(MailConstants.A_ID);
-      List<ZFreeBusyTimeSlot> slots = new ArrayList<>();
-      for (Element slot : user.listElements()) {
-        ZFreeBusySlotType type;
-        if (slot.getName().equals(MailConstants.E_FREEBUSY_BUSY)) {
-          type = ZFreeBusySlotType.BUSY;
-        } else if (slot.getName().equals(MailConstants.E_FREEBUSY_BUSY_TENTATIVE)) {
-          type = ZFreeBusySlotType.TENTATIVE;
-        } else if (slot.getName().equals(MailConstants.E_FREEBUSY_BUSY_UNAVAILABLE)) {
-          type = ZFreeBusySlotType.UNAVAILABLE;
-        } else if (slot.getName().equals(MailConstants.E_FREEBUSY_NODATA)) {
-          type = ZFreeBusySlotType.NODATA;
-        } else {
-          type = ZFreeBusySlotType.FREE;
-        }
-        slots.add(
-            new ZFreeBusyTimeSlot(
-                type,
-                slot.getAttributeLong(MailConstants.A_CAL_START_TIME),
-                slot.getAttributeLong(MailConstants.A_CAL_END_TIME)));
-      }
-      result.add(new ZGetFreeBusyResult(userId, slots));
-    }
-    return result;
-  }
-
-  public List<ZAppointmentHit> createAppointmentHits(List<ZFreeBusyTimeSlot> slots) {
-    List<ZAppointmentHit> result = new ArrayList<>();
-    for (ZFreeBusyTimeSlot slot : slots) {
-      switch (slot.getType()) {
-        case BUSY:
-        case TENTATIVE:
-        case UNAVAILABLE:
-        case NODATA:
-          result.add(new ZAppointmentHit(slot));
-          break;
-        default:
-          break;
-      }
-    }
-    return result;
-  }
-
-  private void setVoiceStorePrincipal(Element req) {
-    req.addNonUniqueElement(mVoiceStorePrincipal.clone());
-  }
-
-  public ContactPhone getContactByPhone(String phone) throws ServiceException {
-    lock();
-    try {
-      if (mContactByPhoneCache == null) {
-        mContactByPhoneCache = new ZContactByPhoneCache();
-        mHandlers.add(mContactByPhoneCache);
-      }
-      return mContactByPhoneCache.getByPhone(phone, this);
-    } finally {
-      unlock();
-    }
-  }
+	}
 
   private void updateSigs() {
     try {
@@ -6529,7 +3472,7 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
   public List<ZAce> getRights(String[] rights) throws ServiceException {
     Element req = newRequestElement(AccountConstants.GET_RIGHTS_REQUEST);
-    if (rights != null && rights.length > 0) {
+    if (rights != null) {
       for (String right : rights) {
         req.addNonUniqueElement(AccountConstants.E_ACE)
             .addAttribute(AccountConstants.A_RIGHT, right);
@@ -6603,33 +3546,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     return String.format("[ZMailbox %s%s]", main, aux);
   }
 
-  @Override
-  public ZJSONObject toZJSONObject() throws JSONException {
-    try {
-      ZJSONObject jo = new ZJSONObject();
-      jo.put("name", getName());
-      jo.put("size", mSize);
-      jo.put("hasTags", hasTags());
-      jo.put("userRoot", getUserRoot());
-      jo.put("tags", getAllTags());
-      return jo;
-    } catch (ServiceException se) {
-      throw new JSONException(se);
-    }
-  }
-
-  public String dump() {
-    return ZJSONObject.toString(this);
-  }
-
-  public ZSearchContext searchContext(ZSearchParams params) {
-    return new ZSearchContext(params, this);
-  }
-
-  public ZSearchContext searchContext(String query) {
-    return new ZSearchContext(new ZSearchParams(query), this);
-  }
-
   public void logout() throws ZClientException {
     if (mAuthToken == null) {
       return;
@@ -6682,197 +3598,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     }
   }
 
-  /**
-   * Given a path, resolves as much of the path as possible and returns the folder and the unmatched
-   * part.
-   *
-   * <p>E.G. if the path is "/foo/bar/baz/gub" and this mailbox has a Folder at "/foo/bar" -- this
-   * API returns a Pair containing that Folder and the unmatched part "baz/gub".
-   *
-   * <p>If the returned folder is a ZMountpoint, then it can be assumed that the remaining part is a
-   * subfolder in the remote mailbox.
-   *
-   * @param baseFolderItemId Folder to start from (pass ZFolder.ID_USER_ROOT as String to start from
-   *     the root)
-   * @throws ServiceException if the folder with {@code startingFolderId} does not exist or {@code
-   *     path} is {@code null} or empty.
-   */
-  public Pair<ZFolder, String> getFolderByPathLongestMatch(String baseFolderItemId, String path)
-      throws ServiceException {
-    if (Strings.isNullOrEmpty(path)) {
-      throw ServiceException.INVALID_REQUEST("no such folder " + path, null);
-    }
-    ZFolder folder = getFolderById(baseFolderItemId);
-    assert (folder != null);
-    String trimmedPath = CharMatcher.is('/').trimFrom(path); // trim leading and trailing '/'
-    if (trimmedPath.isEmpty()) { // relative root to the base folder
-      return new Pair<>(folder, null);
-    }
-    String unmatched = null;
-    String[] segments = trimmedPath.split("/");
-    for (int i = 0; i < segments.length; i++) {
-      ZFolder subfolder = folder.getSubFolderByPath(segments[i]);
-      if (subfolder == null) {
-        unmatched = StringUtil.join("/", segments, i, segments.length - i);
-        break;
-      }
-      folder = subfolder;
-      if (folder instanceof ZMountpoint) {
-        if ((i + 1) < segments.length) {
-          unmatched = StringUtil.join("/", segments, i + 1, segments.length - (i + 1));
-        }
-        break;
-      }
-    }
-    return new Pair<>(folder, unmatched);
-  }
-
-  /**
-   * Given a path, resolves as much of the path as possible and returns the folder and the unmatched
-   * part.
-   *
-   * <p>For path e.g. "/foo/bar/baz/gub" where a mailbox has a Folder at "/foo/bar" but NOT one at
-   * "/foo/bar/baz" this class can encapsulate this information where: parentFolderStore is the
-   * folder at path "/foo/bar" unmatchedPart = "baz/gub".
-   *
-   * <p>If the returned folder is a mountpoint, then perhaps the remaining part is a subfolder in
-   * the remote mailbox.
-   */
-  @Override
-  public ExistingParentFolderStoreAndUnmatchedPart getParentFolderStoreAndUnmatchedPart(
-      OpContext octxt, String path) throws ServiceException {
-    if (Strings.isNullOrEmpty(path)) {
-      return new ExistingParentFolderStoreAndUnmatchedPart(getFolderById(ZFolder.ID_USER_ROOT), "");
-    }
-    try {
-      Pair<ZFolder, String> pair = getFolderByPathLongestMatch(ZFolder.ID_USER_ROOT, path);
-      if (pair != null) {
-        return new ExistingParentFolderStoreAndUnmatchedPart(pair.getFirst(), pair.getSecond());
-      }
-    } catch (ServiceException e) {
-    }
-    return new ExistingParentFolderStoreAndUnmatchedPart(getFolderById(ZFolder.ID_USER_ROOT), path);
-  }
-
-  public SoapHttpTransport getTransport() {
-    return mTransport;
-  }
-
-  public ItemActionResponse copyItemAction(ItemIdentifier targetFolder, List<ItemIdentifier> idList)
-      throws ServiceException {
-    String ids = Joiner.on(',').join(idList);
-    ActionSelector action = ActionSelector.createForIdsAndOperation(ids, MailConstants.OP_COPY);
-    action.setFolder(targetFolder.toString(this.getAccountId()));
-    action.setNewlyCreatedIds(true);
-    ItemActionRequest req = new ItemActionRequest(action);
-    return invokeJaxb(req);
-  }
-
-  /**
-   * Copies the items identified in {@link idlist} to folder {@link targetFolder}
-   *
-   * @param idlist - list of item ids for items to copy
-   * @param targetFolder - Destination folder
-   */
-  @Override
-  public List<String> copyItemAction(
-      OpContext ctxt, ItemIdentifier targetFolder, List<ItemIdentifier> idlist)
-      throws ServiceException {
-    ItemActionResponse resp = copyItemAction(targetFolder, idlist);
-    return Lists.newArrayList(resp.getAction().getNewlyCreatedIds());
-  }
-
-  public ItemActionResponse resetImapUid(List<Integer> idList) throws ServiceException {
-    String ids = Joiner.on(",").join(idList);
-    ActionSelector action =
-        ActionSelector.createForIdsAndOperation(ids, MailConstants.OP_RESET_IMAP_UID);
-    ItemActionRequest req = new ItemActionRequest(action);
-    return invokeJaxb(req);
-  }
-
-  /**
-   * @return the list of new IMAP UIDs corresponding to the specified items
-   */
-  @Override
-  public List<Integer> resetImapUid(OpContext octxt, List<Integer> itemIds)
-      throws ServiceException {
-    if ((null == itemIds) || itemIds.isEmpty()) {
-      return Collections.emptyList();
-    }
-    resetImapUid(itemIds);
-    // TODO:  ItemAction returns the original IDs.  However, the underlying mailbox
-    //        operation on the server returns the new UIDs - i.e. ItemAction throws away that
-    // information.
-    //        If performance is a problem probably worth creating a dedicated SOAP request.
-    List<ZimbraMailItem> zmis =
-        getItemsById(octxt, ItemIdentifier.fromAccountIdAndItemIds(getAccountId(), itemIds));
-    if ((null == zmis) || zmis.isEmpty()) {
-      return Collections.emptyList();
-    }
-    List<Integer> newImapUIDs = Lists.newArrayListWithExpectedSize(zmis.size());
-    for (ZimbraMailItem zmi : zmis) {
-      newImapUIDs.add(zmi.getImapUid());
-    }
-    return newImapUIDs;
-  }
-
-  @Override
-  public void flagFolderAsSubscribed(OpContext ctxt, FolderStore folder) throws ServiceException {
-    if (folder instanceof ZFolder && !folder.isIMAPSubscribed()) {
-      ZFolder zFolder = (ZFolder) folder;
-      String flags = zFolder.getFlags() == null ? "" : zFolder.getFlags();
-      flags = flags + Flag.imapSubscribed.getFlagChar();
-      updateFolder(zFolder.getFolderIdAsString(), null, null, null, null, flags, null);
-    }
-  }
-
-  @Override
-  public void flagFolderAsUnsubscribed(OpContext ctxt, FolderStore folder) throws ServiceException {
-    if (folder instanceof ZFolder && folder.isIMAPSubscribed()) {
-      ZFolder zFolder = (ZFolder) folder;
-      String flags =
-          zFolder.getFlags().replace(String.valueOf(Flag.imapSubscribed.getFlagChar()), "");
-      updateFolder(zFolder.getFolderIdAsString(), null, null, null, null, flags, null);
-    }
-  }
-
-  /**
-   * Delete <tt>MailItem</tt>s with given ids. If there is no <tt>MailItem</tt> for a given id, that
-   * id is ignored.
-   *
-   * @param octxt operation context or {@code null}
-   * @param itemIds item ids
-   * @param nonExistingItems If not null, This gets populated with the item IDs of nonExisting items
-   */
-  @Override
-  public void delete(OpContext octxt, List<Integer> itemIds, List<Integer> nonExistingItems)
-      throws ServiceException {
-    String ids = Joiner.on(",").join(itemIds);
-    ActionSelector action =
-        ActionSelector.createForIdsAndOperation(ids, MailConstants.OP_HARD_DELETE);
-    action.setNonExistentIds(true);
-    ItemActionRequest req = new ItemActionRequest(action);
-    ItemActionResponse resp = invokeJaxb(req);
-    ActionResult ar = resp.getAction();
-
-    for (String id : ar.getNonExistentIds().split(",")) {
-      if (id.length() > 0) {
-        nonExistingItems.add(Integer.parseInt(id));
-      }
-    }
-  }
-
-  /**
-   * Resets the mailbox's "recent message count" to 0. A message is considered "recent" if: (a) it's
-   * not a draft or a sent message, and (b) it was added since the last write operation associated
-   * with any SOAP session.
-   */
-  @Override
-  public void resetRecentMessageCount(OpContext octxt) throws ServiceException {
-    ResetRecentMessageCountRequest req = new ResetRecentMessageCountRequest();
-    invokeJaxb(req);
-  }
-
   private void lock() {
     // ZMailboxLock doesn't need to differentiate between read and write locks
     lock(false);
@@ -6890,119 +3615,12 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     lock.release();
   }
 
-  /**
-   * Will not return modified folders or tags
-   *
-   * @return a List of IDs of all caller-visible MailItems modified since the checkpoint
-   */
-  @Override
-  public List<Integer> getIdsOfModifiedItemsInFolder(OpContext octxt, int lastSync, int folderId)
-      throws ServiceException {
-    GetModifiedItemsIDsRequest req = new GetModifiedItemsIDsRequest(folderId, lastSync);
-    GetModifiedItemsIDsResponse resp = invokeJaxb(req);
-    return resp.getIds();
-  }
-
-  public Set<String> listIMAPSubscriptions() throws ServiceException {
-    ListIMAPSubscriptionsRequest req = new ListIMAPSubscriptionsRequest();
-    ListIMAPSubscriptionsResponse resp = invokeJaxb(req);
-    return resp.getSubscriptions();
-  }
-
-  public void saveIMAPsubscriptions(Set<String> subscriptions) throws ServiceException {
-    SaveIMAPSubscriptionsRequest req = new SaveIMAPSubscriptionsRequest(subscriptions);
-    invokeJaxb(req);
-  }
-
-  /** Note that only messages and contacts can be returned by this currently. */
-  @Override
-  public ZimbraMailItem getItemById(OpContext octxt, ItemIdentifier id, MailItemType type)
-      throws ServiceException {
-    switch (type) {
-      case CHAT:
-      case MESSAGE:
-        // ImapHandler suggests that chats have item type of message
-        return getMessageById(id);
-      case CONTACT:
-        return getContact(id);
-      case UNKNOWN:
-        try {
-          return getContact(id);
-        } catch (ServiceException se) {
-        }
-        return getMessageById(id);
-      default:
-        break;
-    }
-    throw ZClientException.NO_SUCH_ITEM(id.id);
-  }
-
-  @Override
-  public List<ZimbraMailItem> getItemsById(OpContext octxt, Collection<ItemIdentifier> ids)
-      throws ServiceException {
-    List<ZimbraMailItem> zmis = Lists.newArrayListWithExpectedSize(ids.size());
-    for (ItemIdentifier id : ids) {
-      zmis.add(getItemById(octxt, id, MailItemType.UNKNOWN));
-    }
-    return zmis;
-  }
-
-  @Override
-  public void alterTag(
-      OpContext octxt, Collection<ItemIdentifier> ids, String tagName, boolean addTag)
-      throws ServiceException {
-    String idStr = itemIdsToString(ids);
-    doAction(
-        itemAction(addTag ? "tag" : "!tag", idStr, null)
-            .addAttribute(MailConstants.A_TAG_NAMES, tagName));
-  }
-
-  @Override
-  public void setTags(
-      OpContext octxt, Collection<ItemIdentifier> itemIds, int flags, Collection<String> tags)
-      throws ServiceException {
-    String idStr = itemIdsToString(itemIds);
-    Element actionEl = itemAction("update", idStr, null);
-    String tagList = Joiner.on(",").join(tags);
-    actionEl.addAttribute(MailConstants.A_TAG_NAMES, tagList);
-    actionEl.addAttribute(MailConstants.A_FLAGS, String.valueOf(flags));
-    doAction(actionEl);
-  }
-
-  private static String itemIdsToString(Collection<ItemIdentifier> ids) {
+  static String itemIdsToString(Collection<ItemIdentifier> ids) {
     List<String> itemIds = new ArrayList<>();
     for (ItemIdentifier itemIdentifer : ids) {
       itemIds.add(itemIdentifer.toString());
     }
     return Joiner.on(",").join(itemIds);
-  }
-
-  @Override
-  public ZimbraQueryHitResults searchImap(OpContext octx, ZimbraSearchParams params)
-      throws ServiceException {
-    ZSearchParams zparams = new ZSearchParams((ZSearchParams) params);
-    SearchSortBy origSortBy = zparams.getSortBy();
-    if (origSortBy == null || SearchSortBy.none == origSortBy) {
-      zparams.setSortBy(SearchSortBy.idAsc); /* need something for cursor to work */
-    }
-    ZSearchResult result = search(zparams);
-    List<ZImapSearchHit> imapSearchHits = result.getImapHits();
-    List<ZImapSearchHit> imapHits = new ArrayList<>(imapSearchHits);
-    while (result.hasMore() && imapSearchHits.size() > 0) {
-      ZImapSearchHit last = imapSearchHits.get(imapSearchHits.size() - 1);
-      last.getSortField();
-      Cursor cursor = new Cursor(last.getId(), last.getSortField());
-      zparams.setCursor(cursor);
-      result = search(zparams);
-      imapSearchHits = result.getImapHits();
-      imapHits.addAll(imapSearchHits);
-    }
-    return new ZRemoteQueryHitResults(imapHits);
-  }
-
-  @Override
-  public ZimbraSearchParams createSearchParams(String queryString) {
-    return new ZSearchParams(queryString);
   }
 
   /**
@@ -7017,60 +3635,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
 
   public LastChange getLastChange() {
     return lastChange;
-  }
-
-  @VisibleForTesting
-  public OpenIMAPFolderResponse fetchImapFolderChunk(OpenIMAPFolderParams params)
-      throws ServiceException {
-    OpenIMAPFolderRequest req = new OpenIMAPFolderRequest();
-    req.setFolderId(params.getFolderId().toString());
-    req.setLimit(params.getLimit());
-    if (params.getCursorId() != null) {
-      req.setCursor(new ImapCursorInfo(params.getCursorId()));
-    }
-    return invokeJaxb(req);
-  }
-
-  public void beginTrackingImap() throws ServiceException {
-    if (!getAccountInfo(false).getIsImapTracked()) {
-      invokeJaxb(new BeginTrackingIMAPRequest());
-    }
-  }
-
-  /**
-   * Iterate OpenImapFolderRequests until all results have been returned
-   *
-   * @param params
-   * @return
-   * @throws ServiceException
-   */
-  public List<ImapMessageInfo> openImapFolder(ItemIdentifier folderId, int chunkSize)
-      throws ServiceException {
-    List<ImapMessageInfo> msgs = new ArrayList<>();
-    String cursorId = null;
-    OpenIMAPFolderResponse folderInfo = null;
-    do {
-      OpenIMAPFolderParams params = new OpenIMAPFolderParams(folderId);
-      params.setLimit(chunkSize);
-      if (cursorId != null) {
-        params.setCursorId(cursorId);
-      }
-      folderInfo = fetchImapFolderChunk(params);
-      List<ImapMessageInfo> results = folderInfo.getImapMessageInfo();
-      if (results.isEmpty()) {
-        break;
-      } else {
-        ImapCursorInfo cursor = folderInfo.getCursor();
-        if (cursor == null) {
-          // fall back to last message of this results page
-          cursorId = String.valueOf(results.get(results.size() - 1).getId());
-        } else {
-          cursorId = cursor.getId();
-        }
-        msgs.addAll(results);
-      }
-    } while (folderInfo.getHasMore());
-    return msgs;
   }
 
   public static class OpenIMAPFolderParams {
@@ -7105,31 +3669,6 @@ public class ZMailbox implements ToZJSONObject, MailboxStore {
     public String getCursorId() {
       return cursorId;
     }
-  }
-
-  public int getImapRECENT(String folderId) throws ServiceException {
-    GetIMAPRecentResponse resp = invokeJaxb(new GetIMAPRecentRequest(folderId));
-    return resp.getNum();
-  }
-
-  public int getImapRECENTCutoff(String folderId) throws ServiceException {
-    GetIMAPRecentCutoffResponse resp = invokeJaxb(new GetIMAPRecentCutoffRequest(folderId));
-    return resp.getCutoff();
-  }
-
-  /**
-   * @return List of IMAP UIDs
-   */
-  public List<Integer> imapCopy(int[] itemIds, MailItemType type, int folderId)
-      throws ServiceException {
-    List<Integer> result = Lists.newArrayList();
-    IMAPCopyResponse resp =
-        invokeJaxb(new IMAPCopyRequest(Ints.join(",", itemIds), type.toString(), folderId));
-    List<IMAPItemInfo> items = resp.getItems();
-    for (IMAPItemInfo item : items) {
-      result.add(item.getImapUid());
-    }
-    return result;
   }
 
   public static class TagSpecifier {

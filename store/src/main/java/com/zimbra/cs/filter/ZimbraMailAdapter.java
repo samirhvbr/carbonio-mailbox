@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 package com.zimbra.cs.filter;
+import com.zimbra.cs.account.Provisioning;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -64,6 +65,8 @@ import com.zimbra.cs.lmtpserver.LmtpEnvelope;
 import com.zimbra.cs.mailbox.DeliveryContext;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.Tag;
@@ -146,7 +149,8 @@ public class ZimbraMailAdapter implements MailAdapter, EnvelopeAccessors {
         this.handler = handler;
 
         try {
-            setAccount(getMailbox().getAccount());
+            Mailbox mailbox1 = getMailbox();
+            setAccount(Provisioning.getInstance().getAccountByMailbox(mailbox1));
         } catch (ServiceException e) {
             ZimbraLog.filter.info("Error initializing the sieve variables extension.", e);
         }
@@ -460,7 +464,7 @@ public class ZimbraMailAdapter implements MailAdapter, EnvelopeAccessors {
 
      private static boolean isMountpoint(Mailbox mbox, String folderPath)
     throws ServiceException {
-        Pair<Folder, String> pair = mbox.getFolderByPathLongestMatch(null, Mailbox.ID_FOLDER_USER_ROOT, folderPath);
+        Pair<Folder, String> pair = new MailboxFolders(mbox).getFolderByPathLongestMatch(null, Mailbox.ID_FOLDER_USER_ROOT, folderPath);
         Folder f = pair.getFirst();
         return f instanceof Mountpoint;
     }
@@ -583,9 +587,9 @@ public class ZimbraMailAdapter implements MailAdapter, EnvelopeAccessors {
         for (String tagName : tags) {
             try {
                 Tag tag;
-                tag = mailbox.getTagByName(null, tagName);
+                tag = new MailboxTags(mailbox).getTagByName(null, tagName);
                 if (tag == null || !tag.isListed()) {
-                    mailbox.createTag(null, tagName, (byte) 0);
+                    new MailboxTags(mailbox).createTag(null, tagName, (byte) 0);
                 }
             } catch (ServiceException e) {
                 ZimbraLog.filter.info("Failed to set tag visible.  \"" + tagName + "\" stays invisible on the tag list");
@@ -845,7 +849,7 @@ public class ZimbraMailAdapter implements MailAdapter, EnvelopeAccessors {
              */
             List<LmtpAddress> recipients = envelope.getRecipients();
             try {
-                String myaddress = mailbox.getAccount().getMail();
+                String myaddress = Provisioning.getInstance().getAccountByMailbox(mailbox).getMail();
                 if (null != myaddress && !myaddress.isEmpty()) {
                     for (LmtpAddress recipient: recipients) {
                         if (myaddress.toUpperCase().startsWith(recipient.getEmailAddress().toUpperCase())) {
@@ -853,7 +857,7 @@ public class ZimbraMailAdapter implements MailAdapter, EnvelopeAccessors {
                         }
                     }
                 }
-                String[] myaliases = mailbox.getAccount().getMailAlias();
+                String[] myaliases = Provisioning.getInstance().getAccountByMailbox(mailbox).getMailAlias();
                 if (myaliases.length > 0) {
                     for (String alias : myaliases) {
                         for (LmtpAddress recipient: recipients) {

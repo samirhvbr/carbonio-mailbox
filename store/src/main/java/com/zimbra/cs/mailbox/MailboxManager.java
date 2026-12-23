@@ -8,7 +8,6 @@ package com.zimbra.cs.mailbox;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.zimbra.common.account.Key.AccountBy;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.ZimbraLog;
@@ -19,7 +18,6 @@ import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.db.DbMailbox;
 import com.zimbra.cs.db.DbPool;
 import com.zimbra.cs.db.DbPool.DbConnection;
-import com.zimbra.cs.extension.ExtensionUtil;
 import com.zimbra.cs.index.IndexStore;
 import com.zimbra.cs.mailbox.Mailbox.MailboxData;
 import com.zimbra.cs.redolog.op.CreateMailbox;
@@ -136,15 +134,11 @@ public class MailboxManager {
       try {
         conn = DbPool.getConnection();
         mailboxIds = DbMailbox.listMailboxes(conn, this);
-        cache = createCache();
+        cache = new MailboxMap(LC.zimbra_mailbox_manager_hardref_cache.intValue());
       } finally {
         DbPool.quietClose(conn);
       }
     }
-  }
-
-  protected MailboxMap createCache() {
-    return new MailboxMap(LC.zimbra_mailbox_manager_hardref_cache.intValue());
   }
 
   /**
@@ -157,24 +151,7 @@ public class MailboxManager {
 
   public static synchronized MailboxManager getInstance() throws ServiceException {
     if (sInstance == null) {
-      String className = LC.zimbra_class_mboxmanager.value();
-      if (className != null && !className.equals("")) {
-        try {
-          try {
-            sInstance = (MailboxManager) Class.forName(className).newInstance();
-          } catch (ClassNotFoundException cnfe) {
-            // ignore and look in extensions
-            sInstance = (MailboxManager) ExtensionUtil.findClass(className).newInstance();
-          }
-        } catch (Exception e) {
-          ZimbraLog.account.error(
-              "could not instantiate MailboxManager interface of class '"
-                  + className
-                  + "'; defaulting to MailboxManager",
-              e);
-        }
-      }
-      if (sInstance == null) sInstance = new MailboxManager();
+      sInstance = new MailboxManager();
     }
     return sInstance;
   }
@@ -349,8 +326,6 @@ public class MailboxManager {
       mailboxKey = mailboxIds.get(accountId.toLowerCase());
     }
     if (mailboxKey != null) {
-      if (DebugConfig.mockMultiserverInstall)
-        lookupAccountWithHostCheck(accountId, skipMailHostCheck);
       return getMailboxById(mailboxKey, fetchMode, skipMailHostCheck);
     } else if (fetchMode != FetchMode.AUTOCREATE) {
       return null;
@@ -461,7 +436,7 @@ public class MailboxManager {
       }
 
       mbox = instantiateMailbox(data);
-      Account account = mbox.getAccount();
+      Account account = Provisioning.getInstance().getAccountByMailbox(mbox);
       boolean isGalSyncAccount = AccountUtil.isGalSyncAccount(account);
       mbox.setGalSyncMailbox(isGalSyncAccount);
 
@@ -524,7 +499,7 @@ public class MailboxManager {
         }
       }
       if (oldMaint.isNestedAllowed()) {
-        maint.setNestedAllowed(true);
+        maint.setNestedAllowed();
       }
       maint.removeAllowedThread(Thread.currentThread());
       maintenanceLocks.put(mbox.getAccountId(), maint);
@@ -993,7 +968,7 @@ public class MailboxManager {
     ZimbraLog.mailbox.debug("locking out mailbox for account %s", accountId);
     Mailbox mbox = getMailboxByAccountId(accountId);
     MailboxMaintenance maintenance = beginMaintenance(accountId, mbox.getId());
-    maintenance.setNestedAllowed(true);
+    maintenance.setNestedAllowed();
     maintenance.removeAllowedThread(Thread.currentThread());
     maintenanceLocks.put(mbox.getAccountId(), maintenance);
   }
@@ -1051,20 +1026,18 @@ public class MailboxManager {
     this.cache.remove(mailboxId);
   }
 
-  protected static class MailboxMap implements Map<Integer, Object> {
-    final int mHardSize;
-    final LinkedHashMap<Integer, Object> mHardMap;
-    final HashMap<Integer, Object> mSoftMap;
+  private static final class MailboxMap {
+    private final int mHardSize;
+    private final LinkedHashMap<Integer, Object> mHardMap;
+    private final HashMap<Integer, Object> mSoftMap;
 
-    @SuppressWarnings("serial")
     MailboxMap(int hardSize) {
-      hardSize = Math.max(hardSize, 0);
-      mHardSize = hardSize;
+      mHardSize = Math.max(hardSize, 0);
       mSoftMap = new HashMap<>();
       mHardMap =
-          new LinkedHashMap<Integer, Object>(mHardSize / 4, (float) .75, true) {
+          new LinkedHashMap<>(mHardSize / 4, 0.75f, true) {
             @Override
-            protected boolean removeEldestEntry(Entry<Integer, Object> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<Integer, Object> eldest) {
               if (size() <= mHardSize) return false;
 
               Object obj = eldest.getValue();
@@ -1075,42 +1048,11 @@ public class MailboxManager {
           };
     }
 
-    protected MailboxMap() {
-      mHardSize = 0;
-      mHardMap = null;
-      mSoftMap = null;
-    }
-
-    @Override
-    public void clear() {
-      mHardMap.clear();
-      mSoftMap.clear();
-    }
-
-    @Override
-    public boolean containsKey(Object key) {
-      return mHardMap.containsKey(key) || mSoftMap.containsKey(key);
-    }
-
-    @Override
-    public boolean containsValue(Object value) {
-      return mHardMap.containsValue(value) || mSoftMap.containsValue(value);
-    }
-
-    @Override
-    public Set<Entry<Integer, Object>> entrySet() {
-      Set<Entry<Integer, Object>> entries = new HashSet<>(size());
-      if (mHardSize > 0) entries.addAll(mHardMap.entrySet());
-      entries.addAll(mSoftMap.entrySet());
-      return entries;
-    }
-
-    @Override
-    public Object get(Object key) {
+    Object get(Object key) {
       return get(key, false);
     }
 
-    public Object get(Object key, boolean trackGC) {
+    Object get(Object key, boolean trackGC) {
       Object obj = mHardSize > 0 ? mHardMap.get(key) : null;
       if (obj == null) {
         obj = mSoftMap.get(key);
@@ -1123,21 +1065,7 @@ public class MailboxManager {
       return obj;
     }
 
-    @Override
-    public boolean isEmpty() {
-      return mHardMap.isEmpty() && mSoftMap.isEmpty();
-    }
-
-    @Override
-    public Set<Integer> keySet() {
-      Set<Integer> keys = new HashSet<>(size());
-      if (mHardSize > 0) keys.addAll(mHardMap.keySet());
-      keys.addAll(mSoftMap.keySet());
-      return keys;
-    }
-
-    @Override
-    public Object put(Integer key, Object value) {
+    Object put(Integer key, Object value) {
       Object removed;
       if (mHardSize > 0) {
         removed = mHardMap.put(key, value);
@@ -1150,14 +1078,7 @@ public class MailboxManager {
       return removed;
     }
 
-    @Override
-    public void putAll(Map<? extends Integer, ? extends Object> t) {
-      for (Entry<? extends Integer, ? extends Object> entry : t.entrySet())
-        put(entry.getKey(), entry.getValue());
-    }
-
-    @Override
-    public Object remove(Object key) {
+    Object remove(Object key) {
       Object removed = mHardSize > 0 ? mHardMap.remove(key) : null;
       if (removed == null) {
         removed = mSoftMap.remove(key);
@@ -1166,13 +1087,23 @@ public class MailboxManager {
       return removed;
     }
 
-    @Override
-    public int size() {
+    void clear() {
+      mHardMap.clear();
+      mSoftMap.clear();
+    }
+
+    int size() {
       return mHardMap.size() + mSoftMap.size();
     }
 
-    @Override
-    public Collection<Object> values() {
+    Set<Map.Entry<Integer, Object>> entrySet() {
+      Set<Map.Entry<Integer, Object>> entries = new HashSet<>(size());
+      if (mHardSize > 0) entries.addAll(mHardMap.entrySet());
+      entries.addAll(mSoftMap.entrySet());
+      return entries;
+    }
+
+    Collection<Object> values() {
       List<Object> values = new ArrayList<>(size());
       if (mHardSize > 0) values.addAll(mHardMap.values());
       for (Object o : mSoftMap.values()) {

@@ -163,7 +163,7 @@ public class SoapServlet extends ZimbraServlet {
 
   /**
    * Note: this method is used by extensions loaded through {@link
-   * com.zimbra.cs.extension.ExtensionUtil} during {@link Zimbra#startup()}. An extension should not
+   * com.zimbra.cs.extension.ExtensionUtil} during {@link Zimbra#startup(com.zimbra.cs.db.Db)}. An extension should not
    * prevent application/servlet startup. If adding a service through extension fails we do not want
    * to prevent startup of the servlet.
    *
@@ -194,6 +194,14 @@ public class SoapServlet extends ZimbraServlet {
   }
 
   private void addService(DocumentService service) throws ServiceException {
+    if (mEngine == null) {
+      // Destroyed: Jetty stops before extensions shut down, and an extension that
+      // restores its handlers on shutdown must not fail (and abort its own shutdown).
+      ZimbraLog.soap.debug(
+          "Not adding service %s to %s: servlet destroyed",
+          service.getClass().getSimpleName(), getServletName());
+      return;
+    }
     ZimbraLog.soap.info(
         "Adding service %s to %s", service.getClass().getSimpleName(), getServletName());
     service.registerHandlers(mEngine.getDocumentDispatcher());

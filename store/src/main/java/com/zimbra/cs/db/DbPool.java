@@ -6,6 +6,7 @@
 package com.zimbra.cs.db;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.zextras.db.Db;
 import com.zimbra.common.localconfig.LC;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.SystemUtil;
@@ -43,24 +44,23 @@ public class DbPool {
     private final PoolingDataSource<PoolableConnection> dataSource;
     private final GenericObjectPool<PoolableConnection> pool;
     private final String sRootUrl;
-    private final String sLoggerRootUrl;
 
-    private DbPool(Db db, PoolingDataSource<PoolableConnection> dataSource, GenericObjectPool<PoolableConnection> pool) {
+    private DbPool(Db db, PoolConfig pconfig, PoolingDataSource<PoolableConnection> dataSource, GenericObjectPool<PoolableConnection> pool) {
         this.db = db;
         this.dataSource = dataSource;
         this.pool = pool;
-        sRootUrl = db.getPoolConfig().mRootUrl;
-        sLoggerRootUrl = db.getPoolConfig().mLoggerUrl;
+        sRootUrl = pconfig.mRootUrl;
     }
 
     static DbPool newPool(Db db) {
-        PoolConfig pconfig = db.getPoolConfig();
+        PoolConfig pconfig = new PoolConfig(db);
         System.setProperty("jdbc.drivers", pconfig.mDriverClassName);
         ConnectionFactory cfac = ZimbraConnectionFactory.getConnectionFactory(pconfig);
 
         var connectionFactory = new PoolableConnectionFactory(cfac, null);
         connectionFactory.setDefaultReadOnly(false);
         connectionFactory.setDefaultAutoCommit(false);
+        connectionFactory.setAutoCommitOnReturn(false);
         connectionFactory.setCacheState(false);
 
         var connectionPool = new GenericObjectPool<>(connectionFactory);
@@ -72,26 +72,14 @@ public class DbPool {
         var pds = new PoolingDataSource<>(connectionPool);
         pds.setAccessToUnderlyingConnectionAllowed(true);
 
-        final DbPool dbPool = new DbPool(db, pds, connectionPool);
+        final DbPool dbPool = new DbPool(db, pconfig, pds, connectionPool);
 
 
         waitForDatabase(dbPool);
         return dbPool;
     }
 
-	/**
-	 * @return a new pool for local usage. No singleton.
-	 */
-    private static DbPool newPool() {
-        return newPool(Db.getInstance());
-    }
-
     public DbConnection getConnectionInstance() throws ServiceException {
-        return getConnectionInstance(null);
-    }
-
-    public DbConnection getConnectionInstance(Mailbox mbox) throws ServiceException {
-        Integer mboxId = mbox != null ? mbox.getId() : -1; //-1 == zimbra db and/or initialization where mbox isn't known yet
         try {
             long start = ZimbraPerf.STOPWATCH_DB_CONN.start();
 
@@ -103,15 +91,10 @@ public class DbPool {
             try {
                 dbconn = this.dataSource.getConnection();
 
-                if (dbconn.getAutoCommit() != false)
+                if (dbconn.getAutoCommit())
                     dbconn.setAutoCommit(false);
 
-                // We want READ COMMITTED transaction isolation level for duplicate
-                // handling code in BucketBlobStore.newBlobInfo().
-                if (db.instanceSupports(Db.Capability.READ_COMMITTED_ISOLATION))
-                    dbconn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-
-                conn = new DbConnection(dbconn, mboxId);
+                conn = new DbConnection(dbconn, db);
             } catch (SQLException e) {
                 try {
                     if (dbconn != null && !dbconn.isClosed())
@@ -143,20 +126,20 @@ public class DbPool {
 
     public static class DbConnection implements AutoCloseable {
         private final Connection connection;
+        private final Db db;
         private Throwable mStackTrace;
-        Integer mboxId;
 
-        DbConnection(Connection conn) {
+        DbConnection(Connection conn, Db db) {
             connection = conn;
-        }
-
-        DbConnection(Connection conn, Integer mboxId) {
-            this(conn);
-            this.mboxId = mboxId;
+            this.db = db;
         }
 
         public Connection getConnection() {
             return connection;
+        }
+
+        public Db getDb() {
+            return db;
         }
 
         public void setTransactionIsolation(int level) throws ServiceException {
@@ -281,42 +264,89 @@ public class DbPool {
         }
     }
 
-    abstract static class PoolConfig {
+    static final class PoolConfig {
         String mDriverClassName;
         int mPoolSize;
         String mRootUrl;
         String mConnectionUrl;
-        String mLoggerUrl;
-        boolean mSupportsStatsCallback;
         Properties mDatabaseProperties;
         boolean blockWhenExhausted = true;
+
+        PoolConfig(Db db) {
+            mDriverClassName = "org.mariadb.jdbc.Driver";
+            mPoolSize = 100;
+            mRootUrl = db.rootUrl();
+            mConnectionUrl = db.jdbcUrl();
+            mDatabaseProperties = databaseProperties();
+
+            String maxActive = (String) mDatabaseProperties.get("maxActive");
+            if (maxActive != null) {
+                try {
+                    mPoolSize = Integer.parseInt(maxActive);
+                } catch (NumberFormatException nfe) {
+                    ZimbraLog.system.warn("exception parsing 'maxActive' pref; defaulting pool size to " + mPoolSize, nfe);
+                }
+            }
+            ZimbraLog.misc.debug("Setting connection pool size to " + mPoolSize);
+        }
+
+        private static Properties databaseProperties() {
+            Properties props = new Properties();
+            props.put("cacheResultSetMetadata", "true");
+            props.put("cachePrepStmts", "true");
+            props.put("prepStmtCacheSize", "25");
+            props.put("autoReconnect", "true");
+            props.put("useUnicode", "true");
+            props.put("characterEncoding", "UTF-8");
+            props.put("dumpQueriesOnException", "true");
+
+            final String prefix = "zimbra_mysql_connector_";
+            for (String key : LC.getAllKeys()) {
+                if (!key.startsWith(prefix))
+                    continue;
+                String prop = key.substring(prefix.length());
+                if (!prop.isEmpty() && !prop.equalsIgnoreCase("logger")) {
+                    props.put(prop, LC.get(key));
+                    ZimbraLog.system.info("Setting mysql connector property: " + prop + "=" + LC.get(key));
+                }
+            }
+
+            props.put("user", LC.zimbra_mysql_user.value());
+            props.put("password", LC.zimbra_mysql_password.value());
+            props.putIfAbsent("sessionVariables", "tx_isolation='READ-COMMITTED'");
+            return props;
+        }
     }
 
-    /**
-     * Initializes the connection pool.  Applications that access the
-     * database must call this method before calling {@link DbPool#getConnection}.
-     * Allocates a global pool as singleton.
-     *
-     */
-    public static synchronized DbPool global() {
+    public static Db getDb() {
+        return dbPool.db;
+    }
+
+    public static synchronized DbPool global(Db db) {
         if (dbPool == null) {
-            dbPool = newPool();
+            dbPool = newPool(db);
         }
         return dbPool;
     }
 
     private static void waitForDatabase(DbPool dbPool) {
         DbConnection conn = null;
-        final int RETRY_SECONDS = 5;
+        // On a full start the database is usually still starting when mailboxd first
+        // connects: a short poll saves up to a whole retry interval on every start.
+        final long retryMillis = 250;
+        // Warn on the first failure and then every 5 seconds, not on every attempt.
+        final int attemptsPerWarning = 20;
+        int failures = 0;
 
         while (conn == null) {
             try {
                 conn = dbPool.getConnectionInstance();
             } catch (ServiceException e) {
-                ZimbraLog.misc.warn("Could not establish a connection to the database.  Retrying in %d seconds.",
-                    RETRY_SECONDS, e);
+                if (failures++ % attemptsPerWarning == 0) {
+                    ZimbraLog.misc.warn("Could not establish a connection to the database.  Retrying.", e);
+                }
                 try {
-                    Thread.sleep(RETRY_SECONDS * 1000);
+                    Thread.sleep(retryMillis);
                 } catch (InterruptedException e2) {
                 }
             }
@@ -369,7 +399,7 @@ public class DbPool {
         if (!isInitialized()) {
             throw ServiceException.FAILURE("Database connection pool not initialized.", null);
         }
-        return dbPool.getConnectionInstance(mbox);
+        return dbPool.getConnectionInstance();
     }
 
     private void checkPoolUsage() {
@@ -419,26 +449,9 @@ public class DbPool {
             Connection conn = DriverManager.getConnection(
                 dbPool.sRootUrl + "?user=" + user + "&password=" + pwd);
             conn.setAutoCommit(false);
-            return new DbConnection(conn);
+            return new DbConnection(conn, dbPool.db);
         } catch (SQLException e) {
             throw ServiceException.FAILURE("getting database maintenance connection", e);
-        }
-    }
-
-    /**
-     * Returns a new database connection for logger use.
-     * Does not specify the name of the default database. This
-     * connection is created outside the context of the database connection
-     * pool.
-     */
-    public static DbConnection getLoggerConnection() throws ServiceException {
-        try {
-            String user = LC.zimbra_mysql_user.value();
-            String pwd = null;
-            Connection conn = DriverManager.getConnection(dbPool.sLoggerRootUrl + "?user=" + user + "&password=" + pwd);
-            return new DbConnection(conn);
-        } catch (SQLException e) {
-            throw ServiceException.FAILURE("getting database logger connection", e);
         }
     }
 
@@ -533,7 +546,6 @@ public class DbPool {
     public static synchronized void shutDownAndClear() throws Exception {
         shutdown();
         ZimbraConnectionFactory.close();
-        Db.setInstance(null);
     }
 
     public static void disableUsageWarning() {

@@ -22,7 +22,6 @@ import com.zimbra.common.soap.SoapTransport.NotificationFormat;
 import com.zimbra.common.soap.ZimbraNamespace;
 import com.zimbra.common.util.Constants;
 import com.zimbra.common.util.Pair;
-import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.AccessManager;
 import com.zimbra.cs.account.Account;
@@ -37,7 +36,11 @@ import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.Mailbox.FolderNode;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -58,6 +61,8 @@ import com.zimbra.soap.ProxyTarget;
 import com.zimbra.soap.ZimbraSoapContext;
 import com.zimbra.soap.mail.type.PendingFolderModifications;
 import com.zimbra.soap.type.AccountWithModifications;
+import org.apache.commons.lang3.StringUtils;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -211,7 +216,7 @@ public class SoapSession extends Session {
 
         mVisibleFolderIds =
             MailItem.toId(
-                mbox.getVisibleFolders(new OperationContext(getAuthenticatedAccountId())));
+                new MailboxFolders(mbox).getVisibleFolders(new OperationContext(getAuthenticatedAccountId())));
         mNextFolderCheck =
             DebugConfig.visibileFolderRecalcInterval > 0
                 ? now + DebugConfig.visibileFolderRecalcInterval
@@ -236,7 +241,7 @@ public class SoapSession extends Session {
       try {
         Set<Integer> ids = new HashSet<>();
         OperationContext octxt = new OperationContext(getAuthenticatedAccountId());
-        for (MailItem item : parentMbox.getItemList(octxt, MailItem.Type.MOUNTPOINT)) {
+        for (MailItem item : new MailboxItems(parentMbox).getItemList(octxt, MailItem.Type.MOUNTPOINT)) {
           if (item instanceof Mountpoint mountpoint
               && mTargetAccountId.equalsIgnoreCase(mountpoint.getOwnerId())) {
             ids.add(mountpoint.getRemoteId());
@@ -388,7 +393,7 @@ public class SoapSession extends Session {
             (MailItem) existing.what, existing.why | changeMask, (MailItem) existing.preModifyObj);
       } else {
         try {
-          filtered.recordModified(mbox.getConversationById(null, convId), changeMask);
+          filtered.recordModified(new MailboxMail(mbox).getConversationById(null, convId), changeMask);
         } catch (ServiceException e) {
           ZimbraLog.session.warn("exception during forceConversationModification", e);
         }
@@ -451,7 +456,7 @@ public class SoapSession extends Session {
     int getScaledNotificationCount() {
       if (count == -1) {
         count = 0;
-        if (deleted != null) count += StringUtil.countOccurrences(deleted, ',') / 4 + 1;
+        if (deleted != null) count += StringUtils.countMatches(deleted, ',') / 4 + 1;
         if (created != null) count += created.size();
         if (modified != null) count += modified.size();
         if (activities != null) count += activities.size();
@@ -1249,7 +1254,7 @@ public class SoapSession extends Session {
     ToXML.encodeMailbox(eRefresh, octxt, mbox);
 
     // dump all tags under a single <tags> parent
-    List<Tag> tags = mbox.getTagList(octxt);
+    List<Tag> tags = new MailboxTags(mbox).getTagList(octxt);
     if (tags != null && tags.size() > 0) {
       Element eTags = eRefresh.addUniqueElement(ZimbraNamespace.E_TAGS);
       for (Tag tag : tags) {
@@ -1260,7 +1265,7 @@ public class SoapSession extends Session {
     }
 
     // first, get the user's folder hierarchy
-    FolderNode root = mbox.getFolderTree(octxt, null, false);
+    FolderNode root = new MailboxFolders(mbox).getFolderTree(octxt, null, false);
     OperationContextData.setNeedGranteeName(octxt, false);
     GetFolder.encodeFolderNode(root, eRefresh, ifmt, octxt);
 
@@ -1332,7 +1337,7 @@ public class SoapSession extends Session {
       }
 
       Mailbox mbox = MailboxManager.getInstance().getMailboxByAccount(owner);
-      FolderNode remote = mbox.getFolderTree(octxt, new ItemId(mbox, mpt.getRemoteId()), false);
+      FolderNode remote = new MailboxFolders(mbox).getFolderTree(octxt, new ItemId(mbox, mpt.getRemoteId()), false);
 
       if (remote != null && remote.mFolder != null && !remote.mFolder.isHidden()) {
         ItemIdFormatter ifmt = new ItemIdFormatter(octxt.getAuthenticatedUser(), mbox, false);

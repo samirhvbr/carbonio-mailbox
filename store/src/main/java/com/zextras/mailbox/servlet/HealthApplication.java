@@ -4,6 +4,7 @@
 
 package com.zextras.mailbox.servlet;
 
+import com.zextras.db.MariaDB;
 import com.zextras.mailbox.health.DatabaseServiceDependency;
 import com.zextras.mailbox.health.HealthUseCase;
 import com.zimbra.cs.db.DbPool;
@@ -18,7 +19,7 @@ public class HealthApplication extends Application {
       Set.of(
           new HealthResource(
               new HealthUseCase(
-                  List.of(new DatabaseServiceDependency(DbPool.global(), System::currentTimeMillis)))));
+                  List.of(new DatabaseServiceDependency(DbPool.global(MariaDB.fromLocalConfig()), System::currentTimeMillis)))));
 
   @Override
   public Set<Object> getSingletons() {

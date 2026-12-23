@@ -4,8 +4,10 @@
 
 package com.zextras.mailbox;
 
+import com.zextras.db.MariaDB;
 import com.zextras.mailbox.server.MailboxServer;
 import com.zextras.mailbox.server.MailboxServerBuilder;
+import com.zextras.mailbox.server.MailboxServerHooks;
 import com.zimbra.cs.account.Provisioning;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.CommandLineParser;
@@ -18,6 +20,10 @@ public class Mailbox {
 
 
 	public static void main(String[] args) throws Exception {
+		run(args, MailboxServerHooks.NONE);
+	}
+
+	public static void run(String[] args, MailboxServerHooks hooks) throws Exception {
 		Options options = new Options();
 		CommandLineParser parser = new GnuParser();
 		CommandLine commandLine = parser.parse(options, args);
@@ -27,7 +33,7 @@ public class Mailbox {
 		}
 		final Provisioning provisioning = Provisioning.getInstance();
 		final MailboxServer mailboxServer = new MailboxServerBuilder(provisioning.getConfig(),
-				provisioning.getLocalServer()).create();
+				provisioning.getLocalServer(), MariaDB.fromLocalConfig()).withHooks(hooks).create();
 		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 			try {
 				mailboxServer.stop();

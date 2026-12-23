@@ -34,7 +34,6 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.HeaderConstants;
 import com.zimbra.common.soap.MailConstants;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.common.util.ByteUtil;
 import com.zimbra.common.util.DateUtil;
 import com.zimbra.common.util.HttpUtil;
@@ -74,10 +73,7 @@ import com.zimbra.cs.index.SearchParams.ExpandResults;
 import com.zimbra.cs.index.SortBy;
 import com.zimbra.cs.mailbox.ACL;
 import com.zimbra.cs.mailbox.Appointment;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.AlarmData;
-import com.zimbra.cs.mailbox.CalendarItem.Instance;
-import com.zimbra.cs.mailbox.Chat;
+import com.zimbra.cs.mailbox.Appointment.ReplyInfo;
 import com.zimbra.cs.mailbox.Contact;
 import com.zimbra.cs.mailbox.Contact.Attachment;
 import com.zimbra.cs.mailbox.ContactGroup;
@@ -89,6 +85,8 @@ import com.zimbra.cs.mailbox.MailItem.CustomMetadata;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.MailServiceException.NoSuchItemException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -103,7 +101,6 @@ import com.zimbra.cs.mailbox.calendar.Invite;
 import com.zimbra.cs.mailbox.calendar.InviteChanges;
 import com.zimbra.cs.mailbox.calendar.RecurId;
 import com.zimbra.cs.mailbox.calendar.Recurrence;
-import com.zimbra.cs.mailbox.calendar.Recurrence.IRecurrence;
 import com.zimbra.cs.mailbox.calendar.ZAttendee;
 import com.zimbra.cs.mailbox.calendar.ZOrganizer;
 import com.zimbra.cs.mailbox.util.TagUtil;
@@ -151,7 +148,11 @@ import javax.mail.internet.InternetAddress;
 import javax.mail.internet.MimeMessage;
 import javax.mail.internet.MimePart;
 import javax.mail.internet.MimeUtility;
+
+import org.apache.commons.lang3.ArrayUtils;
 import org.json.JSONException;
+import com.zimbra.cs.mailbox.Appointment.Instance;
+import com.zimbra.cs.mailbox.Appointment.AlarmData;
 
 /**
  * Class containing static methods for encoding various MailItem-derived objects into XML.
@@ -204,8 +205,8 @@ public final class ToXML {
       return encodeTag(parent, ifmt, octxt, (Tag) item, fields);
     } else if (item instanceof Contact) {
       return encodeContact(parent, ifmt, octxt, (Contact) item, false, null, fields);
-    } else if (item instanceof CalendarItem) {
-      return encodeCalendarItemSummary(parent, ifmt, octxt, (CalendarItem) item, fields, true);
+    } else if (item instanceof Appointment) {
+      return encodeCalendarItemSummary(parent, ifmt, octxt, (Appointment) item, fields, true);
     } else if (item instanceof Conversation) {
       return encodeConversationSummary(
           parent,
@@ -236,7 +237,7 @@ public final class ToXML {
     } else {
       return AccessManager.getInstance()
           .canAccessAccount(
-              octxt.getAuthenticatedUser(), mbox.getAccount(), octxt.isUsingAdminPrivileges());
+              octxt.getAuthenticatedUser(), Provisioning.getInstance().getAccountByMailbox(mbox), octxt.isUsingAdminPrivileges());
     }
   }
 
@@ -348,8 +349,9 @@ public final class ToXML {
      if (folder.getId() > Mailbox.HIGHEST_SYSTEM_ID && folder.getUrl().isEmpty()) {
        try {
          if (hasFullAccess(mbox, octxt)) {
+           Mailbox mailbox = folder.getMailbox();
            DataSource ds = OperationContextData.DataSourceIndex.lookup(
-               octxt, folder.getMailbox().getAccount(), folder.getId());
+               octxt, Provisioning.getInstance().getAccountByMailbox(mailbox), folder.getId());
            if (ds != null && ds.getType() == DataSourceType.caldav && ds.isImportOnly()) {
              elem.addAttribute(MailConstants.A_RIGHTS, String.valueOf(ACL.ABBR_READ));
            }
@@ -375,8 +377,9 @@ public final class ToXML {
              if (parentFolder.getId() <= Mailbox.HIGHEST_SYSTEM_ID) {
                break;
              }
+             Mailbox mailbox = folder.getMailbox();
              DataSource dsParent = OperationContextData.DataSourceIndex.lookup(
-                 octxt, folder.getMailbox().getAccount(), parentFolder.getId());
+                 octxt, Provisioning.getInstance().getAccountByMailbox(mailbox), parentFolder.getId());
              if (dsParent != null && dsParent.getType() == DataSourceType.caldav && dsParent.isImportOnly()) {
                elem.addAttribute(MailConstants.A_RIGHTS, String.valueOf(ACL.ABBR_READ));
                break;
@@ -430,9 +433,10 @@ public final class ToXML {
       DataSource ds = null;
       try {
         if (hasFullAccess(mbox, octxt)) {
+          Mailbox mailbox = folder.getMailbox();
           ds =
               OperationContextData.DataSourceIndex.lookup(
-                  octxt, folder.getMailbox().getAccount(), folder.getId());
+                  octxt, Provisioning.getInstance().getAccountByMailbox(mailbox), folder.getId());
           if (ds != null) {
             elem.addAttribute(MailConstants.A_DATASOURCE_ID, ds.getId());
             elem.addAttribute(MailConstants.A_DATASOURCE_TYPE, ds.getType().toString());
@@ -645,10 +649,7 @@ public final class ToXML {
     }
 
     if (needToOutput(fields, Change.FLAGS)) {
-      String flags =
-          folder
-              .getMailbox()
-              .getItemFlagString(folder); // so that offline override can filter flags
+      String flags = folder.getFlagString();
       if (fields != NOTIFY_FIELDS || !flags.isEmpty()) {
         elem.addAttribute(MailConstants.A_FLAGS, flags);
       }
@@ -843,7 +844,7 @@ public final class ToXML {
     }
     if (needToOutput(fields, Change.TAGS)) {
       String[] tags = item.getTags();
-      if (!ArrayUtil.isEmpty(tags) || fields != NOTIFY_FIELDS) {
+        if (!ArrayUtils.isEmpty(tags) || fields != NOTIFY_FIELDS) {
         elem.addAttribute(MailConstants.A_TAG_NAMES, TagUtil.encodeTags(tags));
         if (hasFullAccess(item.getMailbox(), octxt)) {
           elem.addAttribute(MailConstants.A_TAGS, TagUtil.getTagIdString(item));
@@ -1092,7 +1093,7 @@ public final class ToXML {
         if (!Strings.isNullOrEmpty(value)) {
           encodeContactAttr(
               el, name, value, contact, encodeContactGroupMembersBasic, octxt, returnCertInfo);
-        } else if (attachments != null) {
+        } else {
           for (Attachment attach : attachments) {
             if (attach.getName().equals(name)) {
               encodeContactAttachment(el, attach);
@@ -1127,10 +1128,8 @@ public final class ToXML {
               el, name, value, contact, encodeContactGroupMembersBasic, octxt, returnCertInfo);
         }
       }
-      if (attachments != null) {
-        for (Attachment attach : attachments) {
-          encodeContactAttachment(el, attach);
-        }
+      for (Attachment attach : attachments) {
+        encodeContactAttachment(el, attach);
       }
     }
 
@@ -1368,7 +1367,7 @@ public final class ToXML {
       SearchParams params)
       throws ServiceException {
     Mailbox mbox = conv.getMailbox();
-    List<Message> msgs = mbox.getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_ASC, -1);
+    List<Message> msgs = new MailboxMail(mbox).getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_ASC, -1);
     return encodeConversation(parent, ifmt, octxt, conv, msgs, params);
   }
 
@@ -1442,7 +1441,7 @@ public final class ToXML {
     public ToRecipsList add(Message msg) {
       InternetAddress[] toRecips = Mime.parseAddressHeader(msg.getRecipients());
       String sender = msg.getSender();
-      if (sender == null || sender.trim().equals("")) {
+      if (sender.trim().equals("")) {
         return this;
       }
 
@@ -1519,7 +1518,7 @@ public final class ToXML {
                   octxt.getAuthenticatedUser(), conv.getAccount(), octxt.isUsingAdminPrivileges());
     }
     if (isDelegatedNonAccessible || conv.isTagged(Flag.FlagInfo.DELETED)) {
-      msgs = mbox.getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_ASC, -1);
+      msgs = new MailboxMail(mbox).getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_ASC, -1);
     }
     return encodeConversationSummary(
         parent, ifmt, octxt, conv, msgs, msgHit, output, fields, alwaysSerialize);
@@ -1571,14 +1570,14 @@ public final class ToXML {
        * we need to encode fragment of the first message in the conv instead of the first hit
        */
       if (msgHit.inTrash() || msgHit.inSpam()) {
-        msgsByConv = mbox.getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_DESC, 1);
+        msgsByConv = new MailboxMail(mbox).getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_DESC, 1);
       } else {
         msgsByConv =
-            mbox.getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_DESC, -1, true);
+            new MailboxMail(mbox).getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_DESC, -1, true);
       }
       c.addAttribute(
           MailConstants.E_FRAG,
-          msgsByConv.isEmpty() == false ? msgsByConv.get(0).getFragment() : msgHit.getFragment(),
+          !msgsByConv.isEmpty() ? msgsByConv.get(0).getFragment() : msgHit.getFragment(),
           Element.Disposition.CONTENT);
     }
     if (addFirstHitRecips && msgHit != null) {
@@ -1596,7 +1595,7 @@ public final class ToXML {
             }
           }
         } else {
-          sl = mbox.getConversationSenderList(conv.getId());
+          sl = new MailboxMail(mbox).getConversationSenderList(conv.getId());
         }
       } catch (SenderList.RefreshException slre) {
         ZimbraLog.soap.warn("out-of-order messages returned for conversation " + conv.getId());
@@ -1622,7 +1621,7 @@ public final class ToXML {
       } else {
         if (msgsByConv == null) {
           msgsByConv =
-              mbox.getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_DESC, -1, true);
+              new MailboxMail(mbox).getMessagesByConversation(octxt, conv.getId(), SortBy.DATE_DESC, -1, true);
         }
         if (msgsByConv != null) {
           for (Message msg : msgsByConv) {
@@ -1834,7 +1833,7 @@ public final class ToXML {
         //   (this case generally means that the blob backing the MimeMessage disappeared halfway
         // through)
         try {
-          msg = mbox.getMessageById(octxt, msg.getId());
+          msg = new MailboxMail(mbox).getMessageById(octxt, msg.getId());
           if (msg.getSavedSequence() != changeId) {
             // if a draft was re-saved and we failed because the old blob was deleted
             //   out from under us, just fetch the new MimeMessage and try again
@@ -1921,9 +1920,7 @@ public final class ToXML {
           ZimbraLog.mailbox.error("Unable to get blob while encoding message", e);
           encodeEmail(messageElement, msg.getSender(), EmailType.FROM);
           encodeEmail(messageElement, msg.getSender(), EmailType.SENDER);
-          if (msg.getRecipients() != null) {
-            addEmails(messageElement, Mime.parseAddressHeader(msg.getRecipients()), EmailType.TO);
-          }
+          addEmails(messageElement, Mime.parseAddressHeader(msg.getRecipients()), EmailType.TO);
           messageElement.addAttribute(MailConstants.A_SUBJECT, msg.getSubject());
           Element mimePart = messageElement.addNonUniqueElement(MailConstants.E_MIMEPART);
           mimePart.addAttribute(MailConstants.A_PART, 1);
@@ -1963,7 +1960,7 @@ public final class ToXML {
       // overcome JAXB issues.
 
       String fragment = msg.getFragment();
-      if (fragment != null && !fragment.isEmpty()) {
+      if (!fragment.isEmpty()) {
         messageElement.addAttribute(MailConstants.E_FRAG, fragment, Element.Disposition.CONTENT);
       }
 
@@ -2060,7 +2057,7 @@ public final class ToXML {
       }
 
       List<MPartInfo> parts = Mime.getParts(mimeMessage, getDefaultCharset(msg));
-      if (parts != null && !parts.isEmpty()) {
+      if (!parts.isEmpty()) {
         Set<MPartInfo> bodies = Mime.getBody(parts, wantHTML);
         addParts(
             messageElement,
@@ -2078,7 +2075,8 @@ public final class ToXML {
       if (wantExpandGroupInfo) {
         ZimbraLog.gal.trace("want expand group info");
         Account authedAcct = octxt.getAuthenticatedUser();
-        Account requestedAcct = msg.getMailbox().getAccount();
+        Mailbox mailbox = msg.getMailbox();
+        Account requestedAcct = Provisioning.getInstance().getAccountByMailbox(mailbox);
         encodeAddrsWithGroupInfo(messageElement, requestedAcct, authedAcct);
       } else {
         ZimbraLog.gal.trace("do not want expand group info");
@@ -2161,7 +2159,7 @@ public final class ToXML {
       Element calItemElem,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem calItem,
+      Appointment calItem,
       int fields,
       boolean encodeInvites,
       boolean includeContent,
@@ -2222,7 +2220,7 @@ public final class ToXML {
       Element calItemElem,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem calItem,
+      Appointment calItem,
       int fields,
       boolean encodeInvites,
       boolean neuter)
@@ -2234,7 +2232,7 @@ public final class ToXML {
       Element parent,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem cal,
+      Appointment cal,
       Invite inv,
       boolean neuter)
       throws ServiceException {
@@ -2245,7 +2243,7 @@ public final class ToXML {
       Element parent,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem cal,
+      Appointment cal,
       Invite inv,
       boolean includeContent,
       boolean neuter)
@@ -2274,8 +2272,8 @@ public final class ToXML {
         } catch (IOException | MessagingException ex) {
           throw ServiceException.FAILURE(ex.getMessage(), ex);
         }
-        if (parts != null && !parts.isEmpty()) {
-          addParts(ie, parts.get(0), null, "", -1, false, true, getDefaultCharset(cal), true);
+        if (!parts.isEmpty()) {
+          addParts(ie, parts.get(0), null, "", -1, false, getDefaultCharset(cal));
         }
       }
     }
@@ -2300,7 +2298,7 @@ public final class ToXML {
       Element parent,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem calItem,
+      Appointment calItem,
       int fields,
       boolean includeInvites,
       boolean includeContent)
@@ -2330,7 +2328,7 @@ public final class ToXML {
         elem.detach();
         elem = null;
         try {
-          calItem = mbox.getCalendarItemById(octxt, calItem.getId());
+          calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, calItem.getId());
           if (calItem.getSavedSequence() != changeId) {
             // just fetch the new item and try again
             changeId = calItem.getSavedSequence();
@@ -2356,7 +2354,7 @@ public final class ToXML {
       Element parent,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem calItem,
+      Appointment calItem,
       int fields,
       boolean includeInvites)
       throws ServiceException {
@@ -2364,22 +2362,22 @@ public final class ToXML {
   }
 
   public static void encodeCalendarReplies(
-      Element parent, CalendarItem calItem, Invite inv, String recurIdZ) {
-    List<CalendarItem.ReplyInfo> replies = calItem.getReplyInfo(inv, recurIdZ);
+      Element parent, Appointment calItem, Invite inv, String recurIdZ) {
+    List<ReplyInfo> replies = calItem.getReplyInfo(inv, recurIdZ);
     encodeCalendarReplies(parent, replies);
   }
 
-  public static void encodeCalendarReplies(Element parent, CalendarItem calItem) {
-    List<CalendarItem.ReplyInfo> replies = calItem.getAllReplies();
+  public static void encodeCalendarReplies(Element parent, Appointment calItem) {
+    List<ReplyInfo> replies = calItem.getAllReplies();
     encodeCalendarReplies(parent, replies);
   }
 
-  private static void encodeCalendarReplies(Element parent, List<CalendarItem.ReplyInfo> replies) {
+  private static void encodeCalendarReplies(Element parent, List<ReplyInfo> replies) {
     if (replies.isEmpty()) {
       return;
     }
     List<CalendarReply> jaxbReplies = Lists.newArrayList();
-    for (CalendarItem.ReplyInfo repInfo : replies) {
+    for (ReplyInfo repInfo : replies) {
       jaxbReplies.add(repInfo.toJAXB());
     }
     CalendarReply.encodeCalendarReplyList(parent, jaxbReplies);
@@ -2414,7 +2412,7 @@ public final class ToXML {
       Element parent,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem calItem,
+      Appointment calItem,
       String recurIdZ,
       ItemId iid,
       String part,
@@ -2522,7 +2520,7 @@ public final class ToXML {
         }
 
         List<MPartInfo> parts = Mime.getParts(mm, getDefaultCharset(calItem));
-        if (parts != null && !parts.isEmpty()) {
+        if (!parts.isEmpty()) {
           Set<MPartInfo> bodies = Mime.getBody(parts, wantHTML);
           addParts(
               m,
@@ -2531,15 +2529,15 @@ public final class ToXML {
               part,
               maxSize,
               neuter,
-              true,
-              getDefaultCharset(calItem),
-              true);
+              getDefaultCharset(calItem)
+          );
         }
       }
 
       if (wantExpandGroupInfo) {
         Account authedAcct = octxt.getAuthenticatedUser();
-        Account requestedAcct = calItem.getMailbox().getAccount();
+        Mailbox mailbox = calItem.getMailbox();
+        Account requestedAcct = Provisioning.getInstance().getAccountByMailbox(mailbox);
         encodeAddrsWithGroupInfo(m, requestedAcct, authedAcct);
       }
     } catch (IOException | MessagingException ex) {
@@ -2646,8 +2644,7 @@ public final class ToXML {
       boolean serializeType)
       throws ServiceException {
 
-    String name =
-        serializeType && item instanceof Chat ? MailConstants.E_CHAT : MailConstants.E_MSG;
+    String name = MailConstants.E_MSG;
     Element elem = parent.addNonUniqueElement(name);
     // DO NOT encode the item-id here, as some Invite-Messages-In-CalendarItems have special
     // item-id's
@@ -2738,7 +2735,7 @@ public final class ToXML {
     }
   }
 
-  private static boolean allowPrivateAccess(OperationContext octxt, CalendarItem calItem)
+  private static boolean allowPrivateAccess(OperationContext octxt, Appointment calItem)
       throws ServiceException {
     Account authAccount = octxt != null ? octxt.getAuthenticatedUser() : null;
     boolean asAdmin = octxt != null ? octxt.isUsingAdminPrivileges() : false;
@@ -2749,7 +2746,7 @@ public final class ToXML {
       Element parent,
       ItemIdFormatter ifmt,
       OperationContext octxt,
-      CalendarItem calItem /* may be null */,
+      Appointment calItem /* may be null */,
       ItemId calId /* may be null */,
       Invite invite,
       int fields,
@@ -3008,7 +3005,7 @@ public final class ToXML {
     for (Iterator<Message.CalendarItemInfo> iter = msg.getCalendarItemInfoIterator();
         iter.hasNext(); ) {
       Message.CalendarItemInfo info = iter.next();
-      CalendarItem calItem = null;
+      Appointment calItem = null;
       ICalTok method = ICalTok.REQUEST;
       Invite invCi = info.getInvite();
       if (invCi != null) {
@@ -3018,7 +3015,7 @@ public final class ToXML {
       ItemId calendarItemId = info.getCalendarItemId();
       if (info.calItemCreated()) {
         try {
-          calItem = mbox.getCalendarItemById(octxt, calendarItemId);
+          calItem = new MailboxCalendar(mbox).getCalendarItemById(octxt, calendarItemId);
         } catch (MailServiceException.NoSuchItemException e) {
           // Calendar item has been deleted. Bug 84877 - don't include stale references to it in
           // SOAP response
@@ -3063,7 +3060,7 @@ public final class ToXML {
             invite = invCi;
           } else {
             try {
-              calItem = mbox.getCalendarItemByUid(octxt, invCi.getUid());
+              calItem = new MailboxCalendar(mbox).getCalendarItemByUid(octxt, invCi.getUid());
             } catch (MailServiceException.NoSuchItemException e) {
               // ignore
             } catch (ServiceException e) {
@@ -3144,9 +3141,7 @@ public final class ToXML {
       String prefix,
       int maxSize,
       boolean neuter,
-      boolean excludeCalendarParts,
-      String defaultCharset,
-      boolean swallowContentExceptions)
+      String defaultCharset)
       throws ServiceException {
     addParts(
         root,
@@ -3155,9 +3150,9 @@ public final class ToXML {
         prefix,
         maxSize,
         neuter,
-        excludeCalendarParts,
+        true,
         defaultCharset,
-        swallowContentExceptions,
+        true,
         MsgContent.full);
   }
 
@@ -3399,27 +3394,7 @@ public final class ToXML {
    */
   private static void addContent(Element elt, MPartInfo mpi, int maxSize, String defaultCharset)
       throws IOException, MessagingException {
-    addContent(elt, mpi, maxSize, true, defaultCharset);
-  }
-
-  /**
-   * Adds the decoded text content of a message part to the {@link Element}. The content is added as
-   * the value of a new <tt>&lt;content></tt> sub-element. <i>Note: This method will only extract
-   * the content of a <b>text/*</b> or <b>xml/*</b> message part.</i>
-   *
-   * @param elt The element to add the <tt>&lt;content></tt> to.
-   * @param mpi The message part to extract the content from.
-   * @param maxSize The maximum number of characters to inline (<=0 is unlimited).
-   * @param neuter Whether to "neuter" image <tt>src</tt> attributes.
-   * @parame defaultCharset The user's default charset preference.
-   * @throws MessagingException when message parsing or CTE-decoding fails
-   * @throws IOException on error during parsing or defanging
-   * @see HtmlDefang#defang(String, boolean)
-   */
-  private static void addContent(
-      Element elt, MPartInfo mpi, int maxSize, boolean neuter, String defaultCharset)
-      throws IOException, MessagingException {
-    addContent(elt, mpi, maxSize, neuter, defaultCharset, MsgContent.full);
+    addContent(elt, mpi, maxSize, true, defaultCharset, MsgContent.full);
   }
 
   /**
@@ -3746,7 +3721,7 @@ public final class ToXML {
   /**
    * @return the next alarm time or Long.MAX_VALUE if there isn't one
    */
-  private static long getNextAlarmTime(CalendarItem calItem) {
+  private static long getNextAlarmTime(Appointment calItem) {
     AlarmData alarmData = calItem.getAlarmData();
     if (alarmData == null) {
       return Long.MAX_VALUE;
@@ -3754,14 +3729,14 @@ public final class ToXML {
     return alarmData.getNextAt();
   }
 
-  public static void encodeAlarmTimes(Element elem, CalendarItem calItem) {
+  public static void encodeAlarmTimes(Element elem, Appointment calItem) {
     long nextAlarm = getNextAlarmTime(calItem);
     if (nextAlarm < Long.MAX_VALUE) {
       elem.addAttribute(MailConstants.A_CAL_NEXT_ALARM, nextAlarm);
     }
   }
 
-  public static AlarmDataInfo alarmDataToJaxb(CalendarItem calItem, AlarmData alarmData) {
+  public static AlarmDataInfo alarmDataToJaxb(Appointment calItem, AlarmData alarmData) {
     AlarmDataInfo alarm = new AlarmDataInfo();
     long nextAlarm = getNextAlarmTime(calItem);
     if (nextAlarm < Long.MAX_VALUE) {
@@ -3790,7 +3765,7 @@ public final class ToXML {
     return alarm;
   }
 
-  public static Element encodeAlarmData(Element parent, CalendarItem calItem, AlarmData alarmData) {
+  public static Element encodeAlarmData(Element parent, Appointment calItem, AlarmData alarmData) {
     Element alarmElem = parent.addNonUniqueElement(MailConstants.E_CAL_ALARM_DATA);
     encodeAlarmTimes(alarmElem, calItem);
     // Start time of the meeting instance we're reminding about.
@@ -3932,46 +3907,6 @@ public final class ToXML {
     }
     dtEndElem.addAttribute(MailConstants.A_CAL_DATETIME, dtEnd.getDateTimePartString(false));
     return dtEndElem;
-  }
-
-  public static void encodeCalendarItemRecur(Element parent, CalendarItem calItem) {
-    TimeZoneMap tzmap = calItem.getTimeZoneMap();
-    encodeTimeZoneMap(parent, tzmap);
-    Invite[] invites = calItem.getInvites();
-    for (Invite inv : invites) {
-      String elemName;
-      if (inv.isCancel()) {
-        elemName = MailConstants.E_CAL_CANCEL;
-      } else if (inv.hasRecurId()) {
-        elemName = MailConstants.E_CAL_EXCEPT;
-      } else {
-        elemName = MailConstants.E_INVITE_COMPONENT;
-      }
-      Element compElem = parent.addNonUniqueElement(elemName);
-      boolean allDay = inv.isAllDayEvent();
-      // RECURRENCE-ID
-      if (inv.hasRecurId()) encodeRecurId(compElem, inv.getRecurId(), allDay);
-      if (!inv.isCancel()) {
-        // DTSTART
-        ParsedDateTime dtStart = inv.getStartTime();
-        if (dtStart != null) encodeDtStart(compElem, dtStart, allDay, false);
-        // DTEND or DURATION
-        ParsedDateTime dtEnd = inv.getEndTime();
-        if (dtEnd != null) {
-          encodeDtEnd(compElem, dtEnd, allDay, inv.isTodo(), false);
-        } else {
-          ParsedDuration dur = inv.getDuration();
-          if (dur != null) dur.toXml(compElem);
-        }
-
-        // recurrence definition
-        IRecurrence recurrence = inv.getRecurrence();
-        if (recurrence != null) {
-          Element recurElem = compElem.addNonUniqueElement(MailConstants.E_CAL_RECUR);
-          recurrence.toXml(recurElem);
-        }
-      }
-    }
   }
 
   public static Element encodeGalContact(Element response, GalContact contact) {

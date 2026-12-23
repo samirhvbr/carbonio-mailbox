@@ -89,12 +89,6 @@ public class ContactAutoComplete {
             keys.add(key);
         }
 
-        public void appendEntries(AutoCompleteResult result) {
-            for (ContactEntry entry : result.entries) {
-                addEntry(entry);
-            }
-        }
-
         void clear() {
             entries.clear();
             keys.clear();
@@ -381,10 +375,6 @@ public class ContactAutoComplete {
         return mRequestedAcct.getId();
     }
 
-    public Collection<String> getEmailKeys() {
-        return mEmailKeys;
-    }
-
     public boolean includeGal() {
         return mIncludeGal;
     }
@@ -401,19 +391,6 @@ public class ContactAutoComplete {
         mSearchType = type;
     }
 
-    public AutoCompleteResult resolveEmailAddr(String str) throws ServiceException {
-           AutoCompleteResult result = new AutoCompleteResult(1);
-           result.rankings = new ContactRankings(getRequestedAcctId());
-           for (String addr : mRequestedAcct.getAllAddrsSet()) {
-               if (addr.equals(str)) {
-                  ContactEntry entry = new ContactEntry();
-                  entry.mEmail = addr;
-                  result.addEntry(entry);
-                  break;
-               }
-             }
-           return result;
-    }
     public AutoCompleteResult query(String str, Collection<Integer> folders, int limit) throws ServiceException {
         ZimbraLog.gal.debug("AutoComplete querying: %s", str);
         str = str.toLowerCase();
@@ -776,11 +753,11 @@ public class ContactAutoComplete {
         Pair<List<Folder>, Map<ItemId, Mountpoint>> pair = new Pair<>(folders, mountpoints);
         Mailbox mbox = MailboxManager.getInstance().getMailboxByAccountId(getRequestedAcctId());
         if (folderIDs == null) {
-            if (!mbox.canAccessFolder(octxt, Mailbox.ID_FOLDER_USER_ROOT)) {
+            if (!new MailboxFolders(mbox).canAccessFolder(octxt, Mailbox.ID_FOLDER_USER_ROOT)) {
                 throw ServiceException.FAILURE("Permission denied: cannot access requested folder", null);
             }
             final ItemId rootItemId = new ItemId(mbox, Mailbox.ID_FOLDER_USER_ROOT);
-            final Set<Folder> allFolders = FolderUtil.flattenAndSortFolderTree(mbox.getFolderTree(octxt, rootItemId, true));
+            final Set<Folder> allFolders = FolderUtil.flattenAndSortFolderTree(new MailboxFolders(mbox).getFolderTree(octxt, rootItemId, true));
             for (Folder folder : allFolders) {
                 if (folder.getDefaultView() == MailItem.Type.CONTACT && !folder.inTrash()) {
                     if (folder instanceof Mountpoint && !(octxt.isDelegatedRequest(mbox))) {
@@ -796,7 +773,7 @@ public class ContactAutoComplete {
             }
         } else {
             for (int fid : folderIDs) {
-                Folder folder = mbox.getFolderById(octxt, fid);
+                Folder folder = new MailboxFolders(mbox).getFolderById(octxt, fid);
                 folders.add(folder);
                 if (folder instanceof Mountpoint) {
                     Mountpoint mp = (Mountpoint) folder;
@@ -832,7 +809,7 @@ public class ContactAutoComplete {
                     fid = c.getFolderId();
                     if(returnFullContactData) {
                         List<Attachment> contactAttachments = c.getAttachments();
-                        if (contactAttachments != null && contactAttachments.size() != 0) {
+                        if (contactAttachments.size() != 0) {
                             fields.put("image", c.getId() + "_" + contactAttachments.get(0).getName());
                         }
                     }

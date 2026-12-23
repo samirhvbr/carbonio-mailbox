@@ -22,6 +22,7 @@ import javax.mail.MessagingException;
 import javax.mail.internet.MimePart;
 import javax.mail.internet.MimePartDataSource;
 
+import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.io.IOUtils;
 
 import com.google.common.base.Strings;
@@ -46,6 +47,8 @@ import com.zimbra.cs.mailbox.ContactGroup.Member;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxContact;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.MessageDataSource;
@@ -320,7 +323,7 @@ public class CreateContact extends MailDocumentHandler  {
                 // No other validation is done here.
                 CertificateFactory factory = CertificateFactory.getInstance(SmimeConstants.PUB_CERT_TYPE);
                 factory.generateCertificate(new ByteArrayInputStream(certBytes));
-                result = ByteUtil.encodeLDAPBase64(certBytes);
+                result = Base64.encodeBase64String(certBytes);
             } catch (IOException | CertificateException e) {
                 ZimbraLog.contact.error("Exception in adding user certificate with aid=%s for account %s", attachId,
                     zsc.getRequestedAccountId());
@@ -421,12 +424,13 @@ public class CreateContact extends MailDocumentHandler  {
             ItemId iid = new ItemId(messageId, zsc);
             String part = vcard.getAttribute(MailConstants.A_PART);
             String[] acceptableTypes = new String[] { MimeConstants.CT_TEXT_PLAIN, MimeConstants.CT_TEXT_VCARD, MimeConstants.CT_TEXT_VCARD_LEGACY, MimeConstants.CT_TEXT_VCARD_LEGACY2 };
-            String charsetWanted = mbox.getAccount().getAttr(Provisioning.A_zimbraPrefMailDefaultCharset, null);
+            String charsetWanted = Provisioning.getInstance().getAccountByMailbox(mbox)
+                .getAttr(Provisioning.A_zimbraPrefMailDefaultCharset, null);
             text = fetchItemPart(zsc, octxt, mbox, iid, part, acceptableTypes, charsetWanted);
         }
 
         List<VCard> cards = VCard.parseVCard(text);
-        if (cards == null || cards.size() == 0)
+        if (cards.size() == 0)
             throw MailServiceException.UNABLE_TO_IMPORT_CONTACTS("no vCards present in attachment", null);
         List<ParsedContact> pclist = new ArrayList<>(cards.size());
         for (VCard vcf : cards)
@@ -442,7 +446,7 @@ public class CreateContact extends MailDocumentHandler  {
         mbox.lock.lock();
         try {
             for (ParsedContact pc : list) {
-                toRet.add(mbox.createContact(oc, pc, iidFolder.getId(), tags));
+                toRet.add(new MailboxContact(mbox).createContact(oc, pc, iidFolder.getId(), tags));
             }
         } finally {
             mbox.lock.release();
@@ -461,7 +465,7 @@ public class CreateContact extends MailDocumentHandler  {
                 if (!mbox.getAccountId().equals(iid.getAccountId())) {
                     mbox = MailboxManager.getInstance().getMailboxByAccountId(iid.getAccountId());
                 }
-                Message msg = mbox.getMessageById(octxt, iid.getId());
+                Message msg = new MailboxMail(mbox).getMessageById(octxt, iid.getId());
                 MimePart mp = Mime.getMimePart(msg.getMimeMessage(), part);
                 String ctype = new ContentType(mp.getContentType()).getContentType();
                 String fname = mp.getFileName();

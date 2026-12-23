@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.mime;
 
+import com.zimbra.cs.account.Provisioning;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -52,7 +53,6 @@ import com.zimbra.cs.mailbox.Contact.DerefGroupMembersOption;
 import com.zimbra.cs.mailbox.ContactGroup;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.object.ObjectHandlerException;
 import com.zimbra.cs.util.JMSession;
 
 public final class ParsedContact {
@@ -121,7 +121,7 @@ public final class ParsedContact {
         for (Attachment attach : attachments) {
             if (attach.getName().equals(ContactConstants.A_image)) {
                 String contentType = MimeDetect.getMimeDetect().detect(attach.getInputStream());
-                if (contentType == null || contentType.matches(MimeConstants.CT_IMAGE_WILD) == false)
+                if (contentType == null || !contentType.matches(MimeConstants.CT_IMAGE_WILD))
                     throw MailServiceException.INVALID_IMAGE("Attached image is not a valid image file");
             }
         }
@@ -606,7 +606,7 @@ public final class ParsedContact {
 
     public ParsedContact analyze(Mailbox mbox) throws ServiceException {
         try {
-            analyzeContact(mbox.getAccount(), mbox.attachmentsIndexingEnabled());
+            analyzeContact(Provisioning.getInstance().getAccountByMailbox(mbox), mbox.attachmentsIndexingEnabled());
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
@@ -638,10 +638,6 @@ public final class ParsedContact {
                         conversionError = ServiceException.FAILURE("failed to analyze part", e.getCause());
                         mHasTemporaryAnalysisFailure = true;
                     }
-                } catch (ObjectHandlerException e) {
-                    String part = attach.getPartName();
-                    String ctype = attach.getContentType();
-                    ZimbraLog.index.warn("Parse error on attachment " + part + " (" + ctype + ")", e);
                 }
             }
         }
@@ -655,7 +651,7 @@ public final class ParsedContact {
     }
 
     private void analyzeAttachment(Attachment attach, StringBuilder contentText, boolean indexAttachments)
-    throws MimeHandlerException, ObjectHandlerException, ServiceException {
+    throws MimeHandlerException, ServiceException {
         String ctype = attach.getContentType();
         MimeHandler handler = MimeHandlerManager.getMimeHandler(ctype, attach.getFilename());
         assert(handler != null);

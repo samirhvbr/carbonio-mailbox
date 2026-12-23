@@ -5,42 +5,21 @@
 
 package com.zimbra.client;
 
-import org.json.JSONException;
 
-public class ZSearchPagerResult implements ToZJSONObject {
+public class ZSearchPagerResult {
 
     private ZSearchResult mSearchResult;
     private int mActualPage;
-    private int mRequstedPage;
-    private int mLimit;
 
-    ZSearchPagerResult(ZSearchResult result, int requestedPage, int actualPage, int limit) {
+    ZSearchPagerResult(ZSearchResult result, int requestedPage, int actualPage) {
         mSearchResult = result;
         mActualPage = actualPage;
-        mRequstedPage = requestedPage;
-        mLimit = limit;
     }
 
     public ZSearchResult getResult() { return mSearchResult; }
     public int getActualPage() { return mActualPage; }
-    public int getRequestedPage() { return mRequstedPage; }
 
-    public int getOffset() { return mLimit * mActualPage; }
-
-    public ZJSONObject toZJSONObject() throws JSONException {
-        ZJSONObject zjo = new ZJSONObject();
-        zjo.put("result", mSearchResult);
-        zjo.put("requestedPage", mRequstedPage);
-        zjo.put("actualPage", mActualPage);
-        zjo.put("offset", getOffset());
-        return zjo;
-    }
-
-    public String toString() {
+	public String toString() {
         return String.format("[ZSearchPagerResult %s]", mActualPage);
-    }
-
-    public String dump() {
-        return ZJSONObject.toString(this);
     }
 }

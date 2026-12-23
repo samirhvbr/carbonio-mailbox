@@ -7,18 +7,19 @@ package com.zimbra.cs.mailbox;
 
 import com.google.common.base.MoreObjects;
 import com.google.common.collect.Lists;
+import com.google.common.primitives.Ints;
 import com.zimbra.common.mailbox.ACLGrant;
 import com.zimbra.common.mailbox.Color;
 import com.zimbra.common.mailbox.FolderStore;
 import com.zimbra.common.mailbox.ItemIdentifier;
 import com.zimbra.common.mailbox.MailboxStore;
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.common.util.ListUtil;
 import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.AccessManager;
 import com.zimbra.cs.account.Account;
+import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.db.DbMailItem;
 import com.zimbra.cs.db.DbTag;
 import com.zimbra.cs.imap.ImapSession;
@@ -27,23 +28,13 @@ import com.zimbra.cs.session.PendingModifications.Change;
 import com.zimbra.cs.session.Session;
 import com.zimbra.cs.util.AccountUtil;
 import com.zimbra.soap.mail.type.RetentionPolicy;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Date;
-import java.util.EnumSet;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+
+import java.util.*;
 
 /**
  * @since Aug 18, 2004
  */
-public class Folder extends MailItem implements FolderStore {
+public sealed class Folder extends MailItem implements FolderStore permits SearchFolder, Mountpoint {
   public static class FolderOptions {
     private byte attributes;
     private Type defaultView = MailItem.Type.UNKNOWN;
@@ -235,6 +226,14 @@ public class Folder extends MailItem implements FolderStore {
    */
   public Type getDefaultView() {
     return defaultView;
+  }
+
+  public boolean isCalendar() {
+    return getDefaultView() == Type.APPOINTMENT;
+  }
+
+  public boolean isCalendarGroup() {
+    return getDefaultView() == Type.CALENDAR_GROUP;
   }
 
   /**
@@ -441,7 +440,7 @@ public class Folder extends MailItem implements FolderStore {
       int parentId = folder.getFolderId();
       if (parentId == getId()) return true;
       if (parentId == Mailbox.ID_FOLDER_ROOT) return false;
-      folder = folder.getMailbox().getFolderById(null, parentId);
+      folder = new MailboxFolders(folder.getMailbox()).getFolderById(null, parentId);
     }
   }
 
@@ -857,7 +856,7 @@ public class Folder extends MailItem implements FolderStore {
       return false;
     } else if ((type == Type.CONVERSATION) != (mId == Mailbox.ID_FOLDER_CONVERSATIONS)) {
       return false;
-    } else if (type == Type.FOLDER && !mMailbox.isChildFolderPermitted(mId)) {
+    } else if (type == Type.FOLDER && !isChildFolderPermitted(mId)) {
       return false;
     }
     return true;
@@ -933,7 +932,8 @@ public class Folder extends MailItem implements FolderStore {
     data.date = date == null ? mbox.getOperationTimestamp() : (int) (date / 1000);
     // Automatically apply the SYNCFOLDER flag when the folder is created with an external
     // sync URL (iCal/ICS, RSS, etc.) so that the 'y' flag is correctly reported to clients.
-    int effectiveFlags = flags | Flag.toBitmask(mbox.getAccount().getDefaultFolderFlags());
+    int effectiveFlags = flags | Flag.toBitmask(
+        Provisioning.getInstance().getAccountByMailbox(mbox).getDefaultFolderFlags());
     if (url != null && !url.isEmpty()) {
       effectiveFlags |= Flag.BITMASK_SYNCFOLDER;
     }
@@ -943,23 +943,13 @@ public class Folder extends MailItem implements FolderStore {
     data.metadata =
         encodeMetadata(
             color,
-            1,
-            1,
             custom,
             attributes,
             view,
-            null,
             new SyncData(url),
             id + 1,
-            0,
-            mbox.getOperationChangeID(),
-            -1,
-            0,
-            0,
-            0,
-            null,
-            false,
-            -1);
+            mbox.getOperationChangeID()
+        );
     data.contentChanged(mbox);
     ZimbraLog.mailop.debug("adding folder %s: id=%d, parentId=%d.", name, data.id, data.parentId);
     new DbMailItem(mbox).create(data);
@@ -1160,14 +1150,14 @@ public class Folder extends MailItem implements FolderStore {
           conversations.add(data.parentId);
         }
       }
-      mMailbox.getItemById(conversations, Type.CONVERSATION);
+      new MailboxMail(mMailbox).getConversationsById(conversations);
     }
 
     // mark all messages in this folder as read in memory; this implicitly
     //   decrements the unread count for its conversation, folder and tags
     List<Integer> targets = new ArrayList<>();
     for (UnderlyingData data : unreaddata) {
-      Message msg = mMailbox.getMessage(data);
+      Message msg = new MailboxMail(mMailbox).getMessage(data);
       if (msg.checkChangeID() || !msg.canAccess(ACL.RIGHT_WRITE)) {
         msg.updateUnread(-1, msg.isTagged(Flag.FlagInfo.DELETED) ? -1 : 0);
         msg.metadataChanged();
@@ -1176,8 +1166,8 @@ public class Folder extends MailItem implements FolderStore {
     }
 
     // mark all messages in this folder as read in the database
-    if (ZimbraLog.mailop.isDebugEnabled() && targets.size() > 0) {
-      String state = unread ? "unread" : "read";
+    if (ZimbraLog.mailop.isDebugEnabled() && !targets.isEmpty()) {
+      String state = "read";
       String context = getMailopContext(this);
       for (List<Integer> ids : ListUtil.split(targets, 200)) {
         ZimbraLog.mailop.debug(
@@ -1221,7 +1211,7 @@ public class Folder extends MailItem implements FolderStore {
       effectiveACL = null;
     }
     // change the tag on the Folder itself, not on its contents
-    markItemModified(tag instanceof Flag ? Change.FLAGS : Change.TAGS);
+    markItemModified(Change.FLAGS);
     tagChanged(tag, newValue);
 
     if (ZimbraLog.mailop.isDebugEnabled()) {
@@ -1453,7 +1443,7 @@ public class Folder extends MailItem implements FolderStore {
     if (info.incomplete) {
       info.cascadeIds =
           DbMailItem.markDeletionTargets(
-              mMailbox, info.itemIds.getIds(EnumSet.of(Type.MESSAGE, Type.CHAT)), info.modifiedIds);
+              mMailbox, info.itemIds.getIds(EnumSet.of(Type.MESSAGE)), info.modifiedIds);
     } else {
       info.cascadeIds = DbMailItem.markDeletionTargets(this, info.modifiedIds);
     }
@@ -1468,7 +1458,7 @@ public class Folder extends MailItem implements FolderStore {
     // when deleting a folder, need to purge conv cache!
     mMailbox.purge(Type.CONVERSATION);
     // fault modified conversations back in, thereby marking them dirty
-    mMailbox.getItemById(ArrayUtil.toIntArray(info.modifiedIds), Type.CONVERSATION);
+      mMailbox.getItemById(Ints.toArray(info.modifiedIds), Type.CONVERSATION);
     // remove this folder from the cache if needed
     super.purgeCache(info, purgeItem);
   }
@@ -1529,19 +1519,6 @@ public class Folder extends MailItem implements FolderStore {
     return (ids == null ? 0 : ids.size());
   }
 
-  /** To be used for special situation such as migration. */
-  void migrateDefaultView(MailItem.Type view) throws ServiceException {
-    if (!canAccess(ACL.RIGHT_WRITE)) {
-      throw ServiceException.PERM_DENIED("you do not have the required rights on the folder");
-    }
-    if (view == defaultView) {
-      return;
-    }
-    markItemModified(Change.VIEW);
-    defaultView = view;
-    saveMetadata();
-  }
-
   @Override
   void decodeMetadata(Metadata meta) throws ServiceException {
     super.decodeMetadata(meta);
@@ -1553,7 +1530,6 @@ public class Folder extends MailItem implements FolderStore {
       case Mailbox.ID_FOLDER_SPAM:
       case Mailbox.ID_FOLDER_SENT:
       case Mailbox.ID_FOLDER_DRAFTS:
-      case Mailbox.ID_FOLDER_IM_LOGS:
       case Mailbox.ID_FOLDER_ARCHIVE:
         view = Type.MESSAGE;
         break;
@@ -1601,70 +1577,57 @@ public class Folder extends MailItem implements FolderStore {
   }
 
   @Override public Metadata encodeMetadata(Metadata meta) {
-    Metadata m =
-        encodeMetadata(
-            meta,
-            mRGBColor,
-            mMetaVersion,
-            mVersion,
-            mExtendedData,
-            attributes,
-            defaultView,
-            rights,
-            syncData,
-            imapUIDNEXT,
-            totalSize,
-            imapMODSEQ,
-            imapRECENT,
-            imapRECENTCutoff,
-            deletedCount,
-            deletedUnreadCount,
-            retentionPolicy,
-            activeSyncDisabled,
-            webOfflineSyncDays);
-    return m;
+		return encodeMetadata(
+				meta,
+				mRGBColor,
+				mMetaVersion,
+				mVersion,
+				mExtendedData,
+				attributes,
+				defaultView,
+				rights,
+				syncData,
+				imapUIDNEXT,
+				totalSize,
+				imapMODSEQ,
+				imapRECENT,
+				imapRECENTCutoff,
+				deletedCount,
+				deletedUnreadCount,
+				retentionPolicy,
+				activeSyncDisabled,
+				webOfflineSyncDays);
   }
 
   private static String encodeMetadata(
       Color color,
-      int metaVersion,
-      int version,
       CustomMetadata custom,
       byte attributes,
       Type view,
-      ACL rights,
       SyncData fsd,
       int uidnext,
-      long totalSize,
-      int modseq,
-      int imapRecent,
-      int imapRecentCutoff,
-      int deleted,
-      int deletedUnread,
-      RetentionPolicy rp,
-      boolean disableActiveSync,
-      int webOfflineSyncdDays) {
+      int modseq) {
     CustomMetadataList extended = (custom == null ? null : custom.asList());
     return encodeMetadata(
             new Metadata(),
             color,
-            metaVersion,
-            version,
+        1,
+        1,
             extended,
             attributes,
             view,
-            rights,
+        null,
             fsd,
             uidnext,
-            totalSize,
+        0,
             modseq,
-            imapRecent,
-            imapRecentCutoff,
-            deleted,
-            deletedUnread,
-            rp,
-            disableActiveSync,
-            webOfflineSyncdDays)
+        -1,
+        0,
+        0,
+        0,
+        null,
+        false,
+        -1)
         .toString();
   }
 
@@ -1776,23 +1739,6 @@ public class Folder extends MailItem implements FolderStore {
     return isTagged(Flag.FlagInfo.NO_INHERIT);
   }
 
-  /**
-   * Returns true if there is a shared folder in this folder's subtree, not including this folder
-   * itself.
-   *
-   * @throws ServiceException
-   */
-  boolean containsShare() throws ServiceException {
-    if (subfolders != null) {
-      for (Folder sub : subfolders.values()) {
-        if (sub.isShare() || sub.containsShare()) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
   @Override
   public ItemIdentifier getFolderItemIdentifier() {
     return ItemIdentifier.fromAccountIdAndItemId(mMailbox.getAccountId(), getId());
@@ -1821,11 +1767,6 @@ public class Folder extends MailItem implements FolderStore {
   @Override
   public boolean isContactsFolder() {
     return (MailItem.Type.CONTACT == this.getDefaultView());
-  }
-
-  @Override
-  public boolean isChatsFolder() {
-    return (MailItem.Type.CHAT == this.getDefaultView());
   }
 
   @Override
@@ -1862,21 +1803,17 @@ public class Folder extends MailItem implements FolderStore {
     return getUnreadCount();
   }
 
-  /** Calendars, briefcases, etc. are not surfaced in IMAP. */
   @Override
-  public boolean isVisibleInImap(boolean displayMailFoldersOnly) {
-    switch (getDefaultView()) {
-      case APPOINTMENT:
-      case CONTACT:
-      case CHAT:
-        return !displayMailFoldersOnly;
-      default:
-        return true;
-    }
+  public boolean isVisibleInImap() {
+    return getDefaultView() != MailItem.Type.APPOINTMENT && getDefaultView() != MailItem.Type.CONTACT;
   }
 
   @Override
   public MailboxStore getMailboxStore() {
     return getMailbox();
+  }
+
+  private static boolean isChildFolderPermitted(int folderId) {
+    return (folderId != Mailbox.ID_FOLDER_SPAM);
   }
 }

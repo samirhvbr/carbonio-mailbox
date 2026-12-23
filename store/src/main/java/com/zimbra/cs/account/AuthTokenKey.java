@@ -38,25 +38,13 @@ public class AuthTokenKey {
     public long getVersion() {
         return mVersion;
     }
-    
-    public long getCreated() {
-        return mCreated;
-    }
 
-    void setKey(byte[] key) {
-        mKey = key;
-    }
-
-    AuthTokenKey(long version, byte[] key) throws ServiceException {
-        mVersion = version;
+	AuthTokenKey() throws ServiceException {
+        mVersion = 0;
         mCreated = System.currentTimeMillis();
-        if (key != null) { 
-            mKey = key;
-        } else {
-            SecureRandom random = new SecureRandom();
-            mKey = new byte[KEY_SIZE_BYTES];
-            random.nextBytes(mKey);
-        }
+        SecureRandom random = new SecureRandom();
+        mKey = new byte[KEY_SIZE_BYTES];
+        random.nextBytes(mKey);
     }
 
     private AuthTokenKey(String k) throws ServiceException {
@@ -130,7 +118,7 @@ public class AuthTokenKey {
 
         // bootstrap. automatically create new random key
         if (keys.length == 0) {
-            AuthTokenKey key = new AuthTokenKey(0, null);
+            AuthTokenKey key = new AuthTokenKey();
             HashMap<String, String> attrs = new HashMap<>();
             attrs.put(Provisioning.A_zimbraAuthTokenKey, key.getEncoded());
             Provisioning.getInstance().modifyAttrs(config, attrs);

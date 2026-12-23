@@ -39,6 +39,8 @@ import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailSender;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxMail;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mime.Mime;
@@ -63,7 +65,7 @@ public class SendDeliveryReport extends MailDocumentHandler {
         OperationContext octxt = getOperationContext(zsc, context);
 
         int msgid = new ItemId(request.getAttribute(MailConstants.A_MESSAGE_ID), zsc).getId();
-        Message msg = mbox.getMessageById(octxt, msgid);
+        Message msg = new MailboxMail(mbox).getMessageById(octxt, msgid);
 
         // sending a read receipt requires write access to the message
         if ((mbox.getEffectivePermissions(octxt, msgid, MailItem.Type.MESSAGE) & ACL.RIGHT_WRITE) == 0) {
@@ -73,7 +75,7 @@ public class SendDeliveryReport extends MailDocumentHandler {
         sendReport(getSenderAccount(zsc), msg, false, zsc.getRequestIP(), zsc.getUserAgent());
 
         // then mark the message as \Notified
-        mbox.alterTag(octxt, msgid, MailItem.Type.MESSAGE, Flag.FlagInfo.NOTIFIED, true, null);
+        new MailboxTags(mbox).alterTag(octxt, msgid, MailItem.Type.MESSAGE, Flag.FlagInfo.NOTIFIED, true, null);
 
         Element response = zsc.createElement(MailConstants.SEND_REPORT_RESPONSE);
         return response;
@@ -86,7 +88,8 @@ public class SendDeliveryReport extends MailDocumentHandler {
     public static void sendReport(Account authAccount, Message msg, boolean automatic, String requestHost, String userAgent)
     throws ServiceException {
         MimeMessage mm = msg.getMimeMessage();
-        Account owner = msg.getMailbox().getAccount();
+        Mailbox mailbox = msg.getMailbox();
+        Account owner = Provisioning.getInstance().getAccountByMailbox(mailbox);
 
         String charset = authAccount.getPrefMailDefaultCharset();
         if (charset == null) {

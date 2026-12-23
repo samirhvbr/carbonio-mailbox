@@ -19,7 +19,6 @@ import com.zimbra.cs.account.Entry;
 import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.account.Provisioning.GroupMembership;
 import com.zimbra.cs.account.Server;
-import com.zimbra.cs.account.Zimlet;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -51,8 +50,7 @@ public class PseudoTarget {
         || entry instanceof PseudoDistributionList
         || entry instanceof PseudoCos
         || entry instanceof PseudoDomain
-        || entry instanceof PseudoServer
-        || entry instanceof PseudoZimlet;
+        || entry instanceof PseudoServer;
   }
 
   /*
@@ -82,32 +80,11 @@ public class PseudoTarget {
       mPseudoDomain = pseudoDomain;
     }
 
-    /*
-     * create a pseudo account that is a member of the specified group.
-     *
-     * The acl groups this account belongs are essentially the acl groups
-     * of the specified group, plus the group.
-     */
-    PseudoAccount(
-        String name,
-        String id,
-        Map<String, Object> attrs,
-        Map<String, Object> defaults,
-        Provisioning prov,
-        DistributionList group)
-        throws ServiceException {
-      super(name, id, attrs, defaults, prov);
-      mAclGroups = prov.getGroupMembership(group, false);
-    }
-
-    Domain getPseudoDomain() {
+		Domain getPseudoDomain() {
       return mPseudoDomain;
     }
 
-    GroupMembership getAclGroups() {
-      return mAclGroups;
-    }
-  }
+	}
 
   static class PseudoCalendarResource extends CalendarResource {
     Domain mPseudoDomain;
@@ -157,8 +134,8 @@ public class PseudoTarget {
   }
 
   static class PseudoCos extends Cos {
-    private PseudoCos(String name, String id, Map<String, Object> attrs, Provisioning prov) {
-      super(name, id, attrs, prov);
+    private PseudoCos(String id, Map<String, Object> attrs, Provisioning prov) {
+      super("pseudocos", id, attrs, prov);
     }
   }
 
@@ -175,18 +152,8 @@ public class PseudoTarget {
 
   static class PseudoServer extends Server {
     private PseudoServer(
-        String name,
-        String id,
-        Map<String, Object> attrs,
-        Map<String, Object> defaults,
-        Provisioning prov) {
-      super(name, id, attrs, defaults, prov);
-    }
-  }
-
-  static class PseudoZimlet extends Zimlet {
-    private PseudoZimlet(String name, String id, Map<String, Object> attrs, Provisioning prov) {
-      super(name, id, attrs, prov);
+        String id, Map<String, Object> attrs, Map<String, Object> defaults, Provisioning prov) {
+      super("pseudo.pseudo", id, attrs, defaults, prov);
     }
   }
 
@@ -202,24 +169,7 @@ public class PseudoTarget {
     return (Domain) createPseudoTarget(prov, TargetType.domain, null, null, false, null, null);
   }
 
-  /**
-   * creagte a pseudo domain with the real name.
-   *
-   * <p>This is only used for computing settable attrs when creating a domain. We need to be able to
-   * traverse the domain hierarchy for grants with the subDomain modifier.
-   *
-   * @param prov
-   * @param domainName
-   * @return
-   * @throws ServiceException
-   */
-  public static Domain createPseudoDomain(Provisioning prov, String domainName)
-      throws ServiceException {
-    return (Domain)
-        createPseudoTarget(prov, TargetType.domain, null, null, false, null, null, domainName);
-  }
-
-  public static Entry createPseudoTarget(
+	public static Entry createPseudoTarget(
       Provisioning prov,
       TargetType targetType,
       Key.DomainBy domainBy,
@@ -336,7 +286,7 @@ public class PseudoTarget {
         break;
 
       case cos:
-        targetEntry = new PseudoCos("pseudocos", zimbraId, attrMap, prov);
+        targetEntry = new PseudoCos(zimbraId, attrMap, prov);
         break;
       case dl:
         targetEntry =
@@ -353,11 +303,7 @@ public class PseudoTarget {
         targetEntry = new PseudoDomain(name, zimbraId, attrMap, config.getDomainDefaults(), prov);
         break;
       case server:
-        targetEntry =
-            new PseudoServer("pseudo.pseudo", zimbraId, attrMap, config.getServerDefaults(), prov);
-        break;
-      case zimlet:
-        targetEntry = new PseudoZimlet("pseudo", zimbraId, attrMap, prov);
+        targetEntry = new PseudoServer(zimbraId, attrMap, config.getServerDefaults(), prov);
         break;
       default:
         throw ServiceException.INVALID_REQUEST(

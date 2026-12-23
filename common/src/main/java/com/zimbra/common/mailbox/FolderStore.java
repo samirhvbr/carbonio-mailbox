@@ -21,11 +21,10 @@ public interface FolderStore extends BaseFolderInfo {
     boolean isInboxFolder();
     boolean isSearchFolder();
     boolean isContactsFolder();
-    boolean isChatsFolder();
     boolean isSyncFolder();
     boolean isIMAPSubscribed();
     boolean inTrash();
-    boolean isVisibleInImap(boolean displayMailFoldersOnly);
+    boolean isVisibleInImap();
     List<ACLGrant> getACLGrants();
     int getUIDValidity();
     /** @return number of items in folder, including IMAP \Deleted item */

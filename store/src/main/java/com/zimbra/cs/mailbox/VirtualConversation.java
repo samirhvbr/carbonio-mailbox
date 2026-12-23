@@ -5,11 +5,12 @@
 
 package com.zimbra.cs.mailbox;
 
+import com.zextras.mailbox.mail.ConversationRepository;
+import com.zimbra.cs.db.DbConversation;
 import java.util.Collections;
 import java.util.List;
 
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.cs.db.DbMailItem;
 import com.zimbra.cs.index.SortBy;
 import com.zimbra.cs.mailbox.MailItem.CustomMetadata.CustomMetadataList;
 import com.zimbra.cs.session.PendingModifications.Change;
@@ -17,7 +18,9 @@ import com.zimbra.cs.session.PendingModifications.Change;
 /**
  * @since Jun 14, 2005
  */
-public class VirtualConversation extends Conversation {
+public final class VirtualConversation extends Conversation {
+
+  private static final ConversationRepository CONVERSATION_REPOSITORY = new DbConversation();
 
     VirtualConversation(Mailbox mbox, Message msg) throws ServiceException {
         this(mbox, wrapMessage(msg));
@@ -54,7 +57,7 @@ public class VirtualConversation extends Conversation {
 
 
     Message getMessage() throws ServiceException {
-        return mMailbox.getMessageById(getMessageId());
+        return new MailboxMail(mMailbox).getMessageById(getMessageId());
     }
 
     @Override
@@ -83,18 +86,18 @@ public class VirtualConversation extends Conversation {
         data.unreadCount = msg.getUnreadCount();
         data.setFlags(msg.getInternalFlagBitmask());
         data.setTags(new Tag.NormalizedTags(msg.getTags()));
-        data.metadata = encodeMetadata(DEFAULT_COLOR_RGB, 1, 1, extended, new SenderList(msg));
+        data.metadata = encodeMetadata(extended, new SenderList(msg));
         return data;
     }
 
     @Override
     void open(String hash) throws ServiceException {
-        DbMailItem.openConversation(hash, getMessage());
+        CONVERSATION_REPOSITORY.openConversation(getMailbox(), hash, getMessage().getId());
     }
 
     @Override
     void close(String hash) throws ServiceException {
-        DbMailItem.closeConversation(hash, getMessage());
+        CONVERSATION_REPOSITORY.closeConversation(getMailbox(), hash, getMessage().getId());
     }
 
     @Override

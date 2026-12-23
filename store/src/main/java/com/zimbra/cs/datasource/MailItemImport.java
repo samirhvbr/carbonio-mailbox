@@ -9,6 +9,7 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
 import com.zimbra.cs.account.DataSource;
+import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.filter.RuleManager;
 import com.zimbra.cs.mailbox.Conversation;
 import com.zimbra.cs.mailbox.DeliveryContext;
@@ -16,6 +17,8 @@ import com.zimbra.cs.mailbox.DeliveryOptions;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxMail;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mime.ParsedMessage;
@@ -103,13 +106,13 @@ public abstract class MailItemImport implements DataSource.DataImport {
           if (newMessageId == null) {
             return null; // Message was discarded or filed remotely
           } else {
-            msg = mbox.getMessageById(null, newMessageId);
+            msg = new MailboxMail(mbox).getMessageById(null, newMessageId);
           }
           // Set flags (setting of BITMASK_UNREAD is implicit)
           if (flags != Flag.BITMASK_UNREAD) {
             // Bug 28275: Cannot set DRAFT flag after message has been created
             flags &= ~Flag.BITMASK_DRAFT;
-            mbox.setTags(octxt, newMessageId, MailItem.Type.MESSAGE, flags, MailItem.TAG_UNCHANGED);
+            new MailboxTags(mbox).setTags(octxt, newMessageId, MailItem.Type.MESSAGE, flags, MailItem.TAG_UNCHANGED);
           }
         } catch (Exception e) {
           ZimbraLog.datasource.warn("Error applying filter rules", e);
@@ -125,7 +128,7 @@ public abstract class MailItemImport implements DataSource.DataImport {
     }
     if (msg == null) {
       msg =
-          mbox.addMessage(
+          new MailboxMail(mbox).addMessage(
               octxt, pm, new DeliveryOptions().setFolderId(folderId).setFlags(flags), null);
     }
     return msg;
@@ -168,7 +171,7 @@ public abstract class MailItemImport implements DataSource.DataImport {
 
   protected void purgeIfNecessary(OperationContext octxt, CurrentUsage usage, ParsedMessage pm)
       throws ServiceException {
-    if (!mbox.getAccount().isFeatureDataSourcePurgingEnabled()) {
+    if (!Provisioning.getInstance().getAccountByMailbox(mbox).isFeatureDataSourcePurgingEnabled()) {
       return;
     }
     if (usage == null) {
@@ -177,7 +180,7 @@ public abstract class MailItemImport implements DataSource.DataImport {
     // first, see if the incoming message is part of an existing conversation thread
     Integer thisConvId = null;
     if (pm != null) {
-      List<Conversation> matchingConvs = mbox.lookupConversation(pm);
+      List<Conversation> matchingConvs = new MailboxMail(mbox).lookupConversation(pm);
       if (matchingConvs.size() > 0) {
         matchingConvs.sort(new MailItem.SortSizeDescending());
         thisConvId = matchingConvs.remove(0).getId();
@@ -201,7 +204,7 @@ public abstract class MailItemImport implements DataSource.DataImport {
     }
     if (usage.spaceToFreeUp > 0 && !usage.sizeOverQuota) {
       // see if a purge process is already running
-      PurgeLock purgeLock = getPurgeLock(mbox.getAccount());
+      PurgeLock purgeLock = getPurgeLock(Provisioning.getInstance().getAccountByMailbox(mbox));
       try {
         synchronized (purgeLock) {
           if (purgeLock.isLocked()) {
@@ -283,10 +286,10 @@ public abstract class MailItemImport implements DataSource.DataImport {
     }
 
     private void calculate() throws ServiceException {
-      long quota = dataSource.getQuota(mbox.getAccount());
-      long totalQuota = mbox.getAccount().getDataSourceTotalQuota();
+      long quota = dataSource.getQuota(Provisioning.getInstance().getAccountByMailbox(mbox));
+      long totalQuota = Provisioning.getInstance().getAccountByMailbox(mbox).getDataSourceTotalQuota();
       long thisDsUsage = dataSource.getUsage();
-      long totalDsUsage = mbox.getTotalDataSourceUsage();
+      long totalDsUsage = new MailboxMail(mbox).getTotalDataSourceUsage();
       sizeOverQuota = (quota > 0 && size > quota) || (totalQuota > 0 && size > totalQuota);
       long thisDsSpaceToFreeUp = Math.max(0, thisDsUsage + size - quota);
       long totalDsSpaceToFreeUp =

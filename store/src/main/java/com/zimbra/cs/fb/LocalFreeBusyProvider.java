@@ -22,11 +22,11 @@ import com.zimbra.cs.fb.FreeBusy.FBInstance;
 import com.zimbra.cs.fb.FreeBusy.Interval;
 import com.zimbra.cs.fb.FreeBusy.IntervalList;
 import com.zimbra.cs.mailbox.Appointment;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.Folder;
-import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.MailboxManager;
 import com.zimbra.cs.mailbox.calendar.IcalXmlStrMap;
 import com.zimbra.cs.mailbox.calendar.cache.CalSummaryCache.CalendarDataResult;
@@ -51,13 +51,14 @@ public class LocalFreeBusyProvider {
             Account authAcct, boolean asAdmin, Mailbox mbox, String name, long start, long end, int folder, Appointment exAppt)
     throws ServiceException {
         AccessManager accessMgr = AccessManager.getInstance();
-        boolean accountAceAllowed = accessMgr.canDo(authAcct, mbox.getAccount(), User.R_viewFreeBusy, asAdmin);
+        boolean accountAceAllowed = accessMgr.canDo(authAcct,
+            Provisioning.getInstance().getAccountByMailbox(mbox), User.R_viewFreeBusy, asAdmin);
          
         // Check effective domain/global setting for public (unauthenticated) access
         if (accountAceAllowed && authAcct instanceof GuestAccount) {
             try {
                 Provisioning provisioning = Provisioning.getInstance();
-                Account targetAccount = mbox.getAccount();
+                Account targetAccount = Provisioning.getInstance().getAccountByMailbox(mbox);
                 Domain targetDomain = provisioning.getDomain(targetAccount);
                 boolean publicFreeBusyAllowed = targetDomain != null
                         ? targetDomain.getBooleanAttr(Provisioning.A_carbonioPublicFreeBusyAllowed, false)
@@ -80,20 +81,20 @@ public class LocalFreeBusyProvider {
 
         List<CalendarDataResult> calDataResultList;
         if (folder == FreeBusyQuery.CALENDAR_FOLDER_ALL) {
-            calDataResultList = mbox.getAllCalendarsSummaryForRange(null, MailItem.Type.APPOINTMENT, start, end);
+            calDataResultList = new MailboxCalendar(mbox).getAllCalendarsSummaryForRange(null, start, end);
         } else {
             calDataResultList = new ArrayList<>(1);
-            calDataResultList.add(mbox.getCalendarSummaryForRange(null, folder, MailItem.Type.APPOINTMENT, start, end));
+            calDataResultList.add(new MailboxCalendar(mbox).getCalendarSummaryForRange(null, folder, start, end));
         }
         for (CalendarDataResult result : calDataResultList) {
             int folderId = result.data.getFolderId();
-            Folder f = mbox.getFolderById(null, folderId);
+            Folder f = new MailboxFolders(mbox).getFolderById(null, folderId);
             if ((f.getFlagBitmask() & Flag.BITMASK_EXCLUDE_FREEBUSY) != 0) {
                 ZimbraLog.fb.debug("Calendar '%s' id=%s ignored - has EXCLUDE_FREEBUSY flag set", f.getName(), folderId);
                 continue;
             }
             // Free/busy must be allowed by folder or at account-level.
-            boolean folderFBAllowed = CalendarItem.allowFreeBusyAccess(f, authAcct, asAdmin);
+            boolean folderFBAllowed = Appointment.allowFreeBusyAccess(f, authAcct, asAdmin);
             if (folderFBAllowed)
                 ++numAllowedFolders;
             if (!folderFBAllowed && !accountAceAllowed) {
@@ -180,7 +181,8 @@ public class LocalFreeBusyProvider {
 
         try {
             Mailbox mbox = MailboxManager.getInstance().getMailboxById(1);
-            FreeBusy fb = getFreeBusyList(mbox.getAccount(), false, mbox, mbox.getAccount().getName(), 0, Long.MAX_VALUE, FreeBusyQuery.CALENDAR_FOLDER_ALL, null);
+            FreeBusy fb = getFreeBusyList(Provisioning.getInstance().getAccountByMailbox(mbox), false, mbox, Provisioning.getInstance()
+                .getAccountByMailbox(mbox).getName(), 0, Long.MAX_VALUE, FreeBusyQuery.CALENDAR_FOLDER_ALL, null);
             System.out.println(fb);
         } catch (ServiceException e){
             System.out.println("EXCEPTION: "+e);

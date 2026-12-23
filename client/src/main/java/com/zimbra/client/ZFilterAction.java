@@ -14,13 +14,12 @@ import com.zimbra.common.util.StringUtil;
 import com.zimbra.common.zclient.ZClientException;
 import com.zimbra.soap.mail.type.FilterAction;
 
-import org.json.JSONException;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-public abstract class ZFilterAction implements ToZJSONObject {
+public abstract class ZFilterAction {
 
     public static final String A_DISCARD = "discard";
     public static final String A_FILEINTO = "fileinto";
@@ -79,15 +78,7 @@ public abstract class ZFilterAction implements ToZJSONObject {
         throw new IllegalArgumentException(action.getClass().getName());
     }
 
-    public String getName() {
-        return name;
-    }
-
-    public List<String> getArgs() {
-        return args;
-    }
-
-    public abstract String toActionString();
+	public abstract String toActionString();
     abstract FilterAction toJAXB();
 
     public static final class ZKeepAction extends ZFilterAction {
@@ -198,11 +189,7 @@ public abstract class ZFilterAction implements ToZJSONObject {
             this(MarkOp.fromString(flag.getFlag()));
         }
 
-        public String getMarkOp() {
-            return op.name();
-        }
-
-        @Override
+			@Override
         public String toActionString() {
             return "mark " + op.name().toLowerCase();
         }
@@ -271,11 +258,8 @@ public abstract class ZFilterAction implements ToZJSONObject {
     }
 
     public static final class ZNotifyAction extends ZFilterAction {
-        public ZNotifyAction(String emailAddr, String subjectTemplate, String bodyTemplate) {
-            this(emailAddr, subjectTemplate, bodyTemplate, -1);
-        }
 
-        public ZNotifyAction(String emailAddr, String subjectTemplate, String bodyTemplate, int maxBodyBytes) {
+			public ZNotifyAction(String emailAddr, String subjectTemplate, String bodyTemplate, int maxBodyBytes) {
             this(emailAddr, subjectTemplate, bodyTemplate, maxBodyBytes, "");
         }
 
@@ -331,11 +315,8 @@ public abstract class ZFilterAction implements ToZJSONObject {
     }
  
     public static final class ZRFCCompliantNotifyAction extends ZFilterAction {
-        public ZRFCCompliantNotifyAction(String method) {
-            this("", "", "", "", method);
-        }
 
-        public ZRFCCompliantNotifyAction(String from, String message, String method) {
+			public ZRFCCompliantNotifyAction(String from, String message, String method) {
             this(from, "", "", message, method);
         }
 
@@ -398,19 +379,7 @@ public abstract class ZFilterAction implements ToZJSONObject {
     }
 
     @Override
-    public ZJSONObject toZJSONObject() throws JSONException {
-        ZJSONObject jo = new ZJSONObject();
-        jo.put("name", name);
-        jo.putList("args", args);
-        return jo;
-    }
-
-    @Override
     public String toString() {
         return MoreObjects.toStringHelper(this).add("name", name).toString();
-    }
-
-    public String dump() {
-        return ZJSONObject.toString(this);
     }
 }

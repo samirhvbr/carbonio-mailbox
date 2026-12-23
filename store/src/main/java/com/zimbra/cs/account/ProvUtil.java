@@ -19,7 +19,6 @@ import com.zimbra.common.soap.AdminConstants;
 import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.SoapHttpTransport.HttpDebugListener;
 import com.zimbra.common.soap.SoapTransport;
-import com.zimbra.common.util.ByteUtil;
 import com.zimbra.common.util.CliUtil;
 import com.zimbra.common.util.Pair;
 import com.zimbra.common.util.StringUtil;
@@ -49,6 +48,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -62,6 +62,7 @@ import org.apache.commons.cli.CommandLineParser;
 import org.apache.commons.cli.Options;
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.cli.PosixParser;
+import org.apache.commons.codec.binary.Base64;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
@@ -132,24 +133,24 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
     useLdap = false;
   }
 
-  private void setOutputBinaryToFile(boolean value) {
-    outputBinaryToFile = value;
+  private void setOutputBinaryToFile() {
+    outputBinaryToFile = true;
   }
 
-  private void setBatchMode(boolean value) {
-    batchMode = value;
+  private void setBatchMode() {
+    batchMode = true;
   }
 
-  private void setAllowMultiValuedAttrReplacement(boolean value) {
-    allowMultiValuedAttrReplacement = value;
+  private void setAllowMultiValuedAttrReplacement() {
+    allowMultiValuedAttrReplacement = true;
   }
 
   public boolean outputBinaryToFile() {
     return outputBinaryToFile;
   }
 
-  private void setForceDisplayAttrValue(boolean value) {
-    this.forceDisplayAttrValue = value;
+  private void setForceDisplayAttrValue() {
+    this.forceDisplayAttrValue = true;
   }
 
   public void setServer(String value) {
@@ -226,7 +227,7 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
             + " multi-valued attributes configured in localconfig key"
             + " \"zmprov_safeguarded_attrs\"");
     console.println("");
-    doHelp(null);
+    doHelp();
     throw new InvalidCommandException();
   }
 
@@ -598,9 +599,7 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
 
     String safeguarded_attrs_prop = LC.get("zmprov_safeguarded_attrs");
     Set<String> safeguarded_attrs =
-        safeguarded_attrs_prop == null
-            ? Sets.newHashSet()
-            : Sets.newHashSet(safeguarded_attrs_prop.toLowerCase().split(","));
+        Sets.newHashSet(safeguarded_attrs_prop.toLowerCase().split(","));
     Multiset<String> multiValAttrsToCheck = HashMultiset.create();
 
     for (int i = offset; i < args.length; i += 2) {
@@ -618,8 +617,8 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
       }
       if (needsBinaryIO(attrMgr, attrName) && v.length() > 0) {
         File file = new File(v);
-        byte[] bytes = ByteUtil.getContent(file);
-        v = ByteUtil.encodeLDAPBase64(bytes);
+          byte[] bytes = Files.readAllBytes(file.toPath());
+          v = Base64.encodeBase64String(bytes);
       }
       StringUtil.addToMultiMap(attrs, n, v);
     }
@@ -859,15 +858,15 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
     }
 
     if (cl.hasOption('t')) {
-      pu.setOutputBinaryToFile(true);
+      pu.setOutputBinaryToFile();
     }
 
     if (cl.hasOption('r')) {
-      pu.setAllowMultiValuedAttrReplacement(true);
+      pu.setAllowMultiValuedAttrReplacement();
     }
 
     if (cl.hasOption("fd")) {
-      pu.setForceDisplayAttrValue(true);
+      pu.setForceDisplayAttrValue();
     }
 
     args = recombineDecapitatedAttrs(cl.getArgs(), options, args);
@@ -877,7 +876,7 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
         pu.initProvisioning();
         InputStream is = null;
         if (cl.hasOption('f')) {
-          pu.setBatchMode(true);
+          pu.setBatchMode();
           is = new FileInputStream(cl.getOptionValue('f'));
         } else {
           if (LC.command_line_editing_enabled.booleanValue()) {
@@ -1041,48 +1040,11 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
     }
   }
 
-  private void doHelp(String[] args) {
-    Category cat = null;
-    if (args != null && args.length >= 2) {
-      String s = args[1].toUpperCase();
-      try {
-        cat = Category.valueOf(s);
-      } catch (IllegalArgumentException e) {
-        for (Category c : Category.values()) {
-          if (c.name().startsWith(s)) {
-            cat = c;
-            break;
-          }
-        }
-      }
-    }
-
-    if (args == null || args.length == 1 || cat == null) {
-      console.println(" zmprov is used for provisioning. Try:");
-      console.println("");
-      for (Category c : Category.values()) {
-        console.print(String.format("     zmprov help %-15s %s\n", c.name().toLowerCase(), c.getDescription()));
-      }
-    }
-
-    if (cat != null) {
-      console.println("");
-      for (Command c : Command.values()) {
-        if (!c.hasHelp()) {
-          continue;
-        }
-        if (cat == Category.COMMANDS || cat == c.getCategory()) {
-          Command.Via via = c.getVia();
-          console.print(String.format("  %s(%s) %s\n", c.getName(), c.getAlias(), c.getHelp()));
-          if (via == Command.Via.ldap) {
-            console.print(String.format(
-                "    -- NOTE: %s can only be used with \"zmprov -l/--ldap\"\n", c.getName()));
-          }
-          console.println();
-        }
-      }
-
-      console.println(helpCategory(cat));
+  private void doHelp() {
+    console.println(" zmprov is used for provisioning. Try:");
+    console.println("");
+    for (Category c : Category.values()) {
+      console.print(String.format("     zmprov help %-15s %s\n", c.name().toLowerCase(), c.getDescription()));
     }
     console.println();
   }
@@ -1218,16 +1180,16 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
 
   String helpRIGHT() {
     return helpRIGHTCommon(true) +
-    helpRIGHTRights(false, true);
+    helpRIGHTRights(true);
   }
 
   static String helpRIGHTCommand(boolean secretPossible, boolean modifierPossible) {
     return
         helpRIGHTCommon(secretPossible) +
-        helpRIGHTRights(false, modifierPossible);
+        helpRIGHTRights(modifierPossible);
   }
 
-  static String helpRIGHTRights(boolean printRights, boolean modifierPossible) {
+  static String helpRIGHTRights(boolean modifierPossible) {
     // rights
     StringBuilder help = new StringBuilder();
     help.append("\n");
@@ -1241,31 +1203,8 @@ public class ProvUtil implements HttpDebugListener, ProvUtilDumperOptions {
       help.append("\n");
     }
 
-    if (printRights) {
-      try {
-        Map<String, AdminRight> allAdminRights = RightManager.getInstance().getAllAdminRights();
-        // print non-combo rights first
-        for (com.zimbra.cs.account.accesscontrol.Right r : allAdminRights.values()) {
-          if (RightType.combo != r.getRightType()) {
-            help.append("        " + r.getName() + " (" + r.getRightType().toString() + ")");
-            help.append("\n");
-          }
-        }
-        // then combo rights
-        for (com.zimbra.cs.account.accesscontrol.Right r : allAdminRights.values()) {
-          if (RightType.combo == r.getRightType()) {
-            help.append("        " + r.getName() + " (" + r.getRightType().toString() + ")");
-            help.append("\n");
-          }
-        }
-      } catch (ServiceException e) {
-        help.append("cannot get RightManager instance: " + e.getMessage());
-        help.append("\n");
-      }
-    } else {
-      help.append("         for complete list of rights, do \"zmprov gar -c ALL\"");
-      help.append("\n");
-    }
+    help.append("         for complete list of rights, do \"zmprov gar -c ALL\"");
+    help.append("\n");
     help.append("\n");
     return help.toString();
   }

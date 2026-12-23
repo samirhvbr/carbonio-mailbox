@@ -132,15 +132,15 @@ public final class LuceneQueryOperation extends QueryOperation {
   }
 
   /**
-   * Adds the specified text clause ANDED with the existing query.
+   * Adds the specified text clause ANDED NOT with the existing query.
    *
-   * <p>e.g. going in w/ "a b c" if we addAndedClause("d") we get "(a b c) AND d".
+   * <p>e.g. going in w/ "a b c" if we addAndNotClause("d") we get "(a b c) AND NOT d".
    *
    * <p>This API may only be called AFTER query optimizing and AFTER remote queries have been split.
    *
    * <p>Note that this API does *not* update the text-representation of this query.
    */
-  void addAndedClause(Query query, boolean bool) {
+  void addAndNotClause(Query query) {
     assert (luceneQuery != null);
     haveRunSearch = false; // will need to re-run the search with this new clause
     curHitNo = 0;
@@ -155,17 +155,14 @@ public final class LuceneQueryOperation extends QueryOperation {
         }
       }
       if (!orOnly) {
-        bquery.add(
-            new BooleanClause(
-                query, bool ? BooleanClause.Occur.MUST : BooleanClause.Occur.MUST_NOT));
+        bquery.add(new BooleanClause(query, BooleanClause.Occur.MUST_NOT));
         return;
       }
     }
 
     BooleanQuery bquery = new BooleanQuery();
     bquery.add(new BooleanClause(luceneQuery, BooleanClause.Occur.MUST));
-    bquery.add(
-        new BooleanClause(query, bool ? BooleanClause.Occur.MUST : BooleanClause.Occur.MUST_NOT));
+    bquery.add(new BooleanClause(query, BooleanClause.Occur.MUST_NOT));
     luceneQuery = bquery;
   }
 
@@ -194,14 +191,6 @@ public final class LuceneQueryOperation extends QueryOperation {
     filterTerms = null;
   }
 
-  /**
-   * Sets the text query *representation* manually -- the thing that is output if we have to proxy
-   * this search somewhere else -- used when dealing with wildcard searches.
-   */
-  public void setQueryString(String value) {
-    assert (queryString.isEmpty());
-    queryString = value;
-  }
 
   @Override
   public String toQueryString() {
@@ -718,15 +707,6 @@ public final class LuceneQueryOperation extends QueryOperation {
     }
   }
 
-  /**
-   * Allows the parser (specifically the Query subclasses) to store some query result information so
-   * that it can be returned to the caller after the query has run. This is used for things like
-   * spelling suggestion correction, or wildcard expansion info: things that are not results per-se
-   * but still need to have some way to be sent back to the caller.
-   */
-  public void addQueryInfo(QueryInfo inf) {
-    queryInfo.add(inf);
-  }
 
   /** Can be called more than once recursively from {@link DBQueryOperation}. */
   @Override

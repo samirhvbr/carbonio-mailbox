@@ -12,13 +12,16 @@ import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.Account;
-import com.zimbra.cs.mailbox.CalendarItem;
-import com.zimbra.cs.mailbox.CalendarItem.ReplyInfo;
+import com.zimbra.cs.account.Provisioning;
+import com.zimbra.cs.mailbox.Appointment;
+import com.zimbra.cs.mailbox.Appointment.ReplyInfo;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.Mailbox.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.IcalXmlStrMap;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -103,12 +106,12 @@ public class SetCalendarItem extends CalendarRequest {
       String defaultFolderStr = Integer.toString(defaultFolder);
       String folderIdStr = request.getAttribute(MailConstants.A_FOLDER, defaultFolderStr);
       ItemId iidFolder = new ItemId(folderIdStr, zsc);
-      Folder folder = mbox.getFolderById(octxt, iidFolder.getId());
+      Folder folder = new MailboxFolders(mbox).getFolderById(octxt, iidFolder.getId());
       SetCalendarItemParseResult parsed =
-          parseSetAppointmentRequest(request, zsc, octxt, folder, getItemType(), false);
+          parseSetAppointmentRequest(request, zsc, octxt, folder, getItemType());
 
-      CalendarItem calItem =
-          mbox.setCalendarItem(
+      Appointment calItem =
+          new MailboxCalendar(mbox).setCalendarItem(
               octxt,
               iidFolder.getId(),
               flags,
@@ -175,7 +178,7 @@ public class SetCalendarItem extends CalendarRequest {
                 .append(" differs from mapped ")
                 .append(calItem.getUid());
             ZimbraLog.calendar.warn(logBuf.toString());
-          } else if (logBuf.length() > 0) {
+          } else if (!logBuf.isEmpty()) {
             ZimbraLog.calendar.info(logBuf.toString());
           }
         }
@@ -225,7 +228,7 @@ public class SetCalendarItem extends CalendarRequest {
     }
 
     if (ipr == null && msgElem.getOptionalElement(MailConstants.E_INVITE) != null) {
-      ipr = parser.parse(zsc, octxt, mbox.getAccount(), msgElem.getElement(MailConstants.E_INVITE));
+      ipr = parser.parse(zsc, octxt, Provisioning.getInstance().getAccountByMailbox(mbox), msgElem.getElement(MailConstants.E_INVITE));
       // Get description texts out of the MimeMessage and set in the parsed invite.  Do it only if
       // the MimeMessage has text parts.  This prevents discarding texts when they're specified only
       // in the <inv> but not in mime parts.
@@ -244,7 +247,8 @@ public class SetCalendarItem extends CalendarRequest {
     if (inv == null || inv.getDTStamp() == -1) { // zdsync if -1 for 4.5 back compat
       CalendarPartInfo cpi = pm.getCalendarPartInfo();
       ZVCalendar cal = null;
-      if (cpi != null && CalendarItem.isAcceptableInvite(mbox.getAccount(), cpi)) {
+      if (cpi != null && Appointment.isAcceptableInvite(
+          Provisioning.getInstance().getAccountByMailbox(mbox), cpi)) {
         cal = cpi.cal;
       }
       if (cal == null) {
@@ -282,8 +286,7 @@ public class SetCalendarItem extends CalendarRequest {
       ZimbraSoapContext zsc,
       OperationContext octxt,
       Folder folder,
-      MailItem.Type type,
-      boolean parseIds)
+      MailItem.Type type)
       throws ServiceException {
     Account acct = getRequestedAccount(zsc);
     Mailbox mbox = getRequestedMailbox(zsc);
@@ -335,7 +338,7 @@ public class SetCalendarItem extends CalendarRequest {
       }
     }
 
-    if (exceptions.size() > 0) {
+    if (!exceptions.isEmpty()) {
       result.exceptions = new SetCalendarItemData[exceptions.size()];
       exceptions.toArray(result.exceptions);
     } else {
@@ -351,11 +354,11 @@ public class SetCalendarItem extends CalendarRequest {
     result.isTodo = defInv != null && defInv.isTodo();
 
     boolean noNextAlarm = request.getAttributeBool(MailConstants.A_CAL_NO_NEXT_ALARM, false);
-    if (noNextAlarm) result.nextAlarm = CalendarItem.NEXT_ALARM_ALL_DISMISSED;
+    if (noNextAlarm) result.nextAlarm = Appointment.NEXT_ALARM_ALL_DISMISSED;
     else
       result.nextAlarm =
           request.getAttributeLong(
-              MailConstants.A_CAL_NEXT_ALARM, CalendarItem.NEXT_ALARM_KEEP_CURRENT);
+              MailConstants.A_CAL_NEXT_ALARM, Appointment.NEXT_ALARM_KEEP_CURRENT);
 
     return result;
   }

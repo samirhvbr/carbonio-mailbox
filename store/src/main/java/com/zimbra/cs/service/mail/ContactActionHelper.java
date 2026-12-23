@@ -14,6 +14,9 @@ import com.zimbra.common.soap.SoapProtocol;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxContact;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mime.ParsedContact;
 import com.zimbra.cs.service.util.ItemId;
@@ -25,7 +28,7 @@ public class ContactActionHelper extends ItemActionHelper {
             Mailbox mbox, List<Integer> ids, ItemId iidFolder,
             String flags, String[] tags, Color color, ParsedContact pc)
     throws ServiceException {
-        ContactActionHelper ca = new ContactActionHelper(octxt, mbox, zsc.getResponseProtocol(), ids, Op.UPDATE);
+        ContactActionHelper ca = new ContactActionHelper(octxt, mbox, zsc.getResponseProtocol(), ids);
         ca.setIidFolder(iidFolder);
         ca.setFlags(flags);
         ca.setTags(tags);
@@ -44,8 +47,8 @@ public class ContactActionHelper extends ItemActionHelper {
         mParsedContact = pc;
     }
 
-    ContactActionHelper(OperationContext octxt, Mailbox mbox, SoapProtocol responseProto, List<Integer> ids, Op op) throws ServiceException {
-        super(octxt, mbox, responseProto, ids, op, MailItem.Type.CONTACT, true, null);
+    ContactActionHelper(OperationContext octxt, Mailbox mbox, SoapProtocol responseProto, List<Integer> ids) throws ServiceException {
+        super(octxt, mbox, responseProto, ids, Op.UPDATE, MailItem.Type.CONTACT, true, null);
     }
 
     @Override
@@ -58,17 +61,17 @@ public class ContactActionHelper extends ItemActionHelper {
             }
 
             if (mIidFolder.getId() > 0) {
-                getMailbox().move(getOpCtxt(), itemIds, type, mIidFolder.getId(), mTargetConstraint);
+                new MailboxItems(getMailbox()).move(getOpCtxt(), itemIds, type, mIidFolder.getId(), mTargetConstraint);
             }
             if (mTags != null || mFlags != null) {
-                getMailbox().setTags(getOpCtxt(), itemIds, type, Flag.toBitmask(mFlags), mTags, mTargetConstraint);
+                new MailboxTags(getMailbox()).setTags(getOpCtxt(), itemIds, type, Flag.toBitmask(mFlags), mTags, mTargetConstraint);
             }
             if (mColor != null) {
-                getMailbox().setColor(getOpCtxt(), itemIds, type, mColor);
+                new MailboxItems(getMailbox()).setColor(getOpCtxt(), itemIds, type, mColor);
             }
             if (mParsedContact != null) {
                 for (int id : itemIds) {
-                    getMailbox().modifyContact(getOpCtxt(), id, mParsedContact);
+                    new MailboxContact(getMailbox()).modifyContact(getOpCtxt(), id, mParsedContact);
                 }
             }
             break;

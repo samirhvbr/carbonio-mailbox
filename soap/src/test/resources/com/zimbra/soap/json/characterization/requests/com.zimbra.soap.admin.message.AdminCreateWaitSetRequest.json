@@ -1,0 +1,26 @@
+{
+  "Body": {
+    "AdminCreateWaitSetRequest": {
+      "defTypes": "defaultInterests",
+      "add": {
+        "a": [
+          {
+            "name": "name",
+            "id": "id",
+            "token": "token",
+            "types": "interests",
+            "folderInterests": "7"
+          },
+          {
+            "name": "name",
+            "id": "id",
+            "token": "token",
+            "types": "interests",
+            "folderInterests": "7"
+          }]
+      },
+      "_jsns": "urn:zimbraAdmin"
+    }
+  },
+  "_jsns": "urn:zimbraSoap"
+}

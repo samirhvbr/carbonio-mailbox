@@ -5,6 +5,8 @@
 
 package com.zimbra.client;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.Lists;
 import com.zimbra.client.event.ZModifyEvent;
 import com.zimbra.client.event.ZModifyFolderEvent;
@@ -31,34 +33,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.json.JSONException;
 
 public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONObject {
 
   public static final String ID_USER_ROOT =
       Integer.toString(FolderConstants.ID_FOLDER_USER_ROOT); // "1"
-  public static final String ID_INBOX = Integer.toString(FolderConstants.ID_FOLDER_INBOX); // "2"
-  public static final String ID_TRASH = Integer.toString(FolderConstants.ID_FOLDER_TRASH); // "3"
-  public static final String ID_SPAM = Integer.toString(FolderConstants.ID_FOLDER_SPAM); // "4"
-  public static final String ID_SENT = Integer.toString(FolderConstants.ID_FOLDER_SENT); // "5"
-  public static final String ID_DRAFTS = Integer.toString(FolderConstants.ID_FOLDER_DRAFTS); // "6"
-  public static final String ID_CONTACTS =
-      Integer.toString(FolderConstants.ID_FOLDER_CONTACTS); // "7"
-  public static final String ID_TAGS = Integer.toString(FolderConstants.ID_FOLDER_TAGS); // "8"
-  public static final String ID_CONVERSATIONS =
-      Integer.toString(FolderConstants.ID_FOLDER_CONVERSATIONS); // "9"
   public static final String ID_CALENDAR =
       Integer.toString(FolderConstants.ID_FOLDER_CALENDAR); // "10"
-  public static final String ID_ROOT = Integer.toString(FolderConstants.ID_FOLDER_ROOT); // "11"
-  public static final String ID_AUTO_CONTACTS =
-      Integer.toString(FolderConstants.ID_FOLDER_AUTO_CONTACTS); // "13"
-  public static final String ID_CHATS = Integer.toString(FolderConstants.ID_FOLDER_IM_LOGS); // "14"
-  public static final String ID_ARCHIVE = Integer.toString(FolderConstants.ID_FOLDER_ARCHIVE); // "20"
 
   public static final String ID_FIRST_USER_ID = "256";
-  public static final double BASE64_TO_NORMAL_RATIO = 1.34;
-
-  public static final String PERM_WRITE = "w";
 
   private Color mColor;
   private final String mRgb;
@@ -112,23 +95,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
 
     public char getFlagChar() {
       return mFlagChar;
-    }
-
-    public static String toNameList(String flags) {
-      if (flags == null || flags.length() == 0) return "";
-      StringBuilder sb = new StringBuilder();
-      for (int i = 0; i < flags.length(); i++) {
-        String v = null;
-        for (Flag f : Flag.values()) {
-          if (f.getFlagChar() == flags.charAt(i)) {
-            v = f.name();
-            break;
-          }
-        }
-        if (sb.length() > 0) sb.append(", ");
-        sb.append(v == null ? flags.substring(i, i + 1) : v);
-      }
-      return sb.toString();
     }
 
     Flag(char flagChar) {
@@ -215,30 +181,15 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     }
   }
 
-  public static final String[] RGB_COLORS = {
-    // none,      blue,     cyan,      green,     purple
-    "#000000", "#5b9bf2", "#43eded", "#6acb9e", "#ba86e5",
-    // red,     yellow,     pink,     gray      orange
-    "#f66666", "#f8fa33", "#fe98d3", "#bebebe", "#fdbc55"
-  };
-
   /* This array is to get string property keys to be used from ZhMsg.properties. Note: colorNone is not used */
-  public static final String[] RGB_COLORS_MSG = {
-    // none,      blue,     cyan,      green,     purple
-    "colorNone", "colorBlue", "colorCyan", "colorGreen", "colorPurple",
-    // red,     yellow,     pink,     gray      orange
-    "colorRed", "colorYellow", "colorPink", "colorGray", "colorOrange"
-  };
 
   public enum View {
     appointment,
-    chat,
     contact,
     conversation,
     message,
     remote,
     search,
-    task,
     unknown,
     voice;
 
@@ -444,12 +395,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     }
   }
 
-  public ZSearchContext getSearchContext() {
-    ZSearchParams params = new ZSearchParams("inid:" + getId());
-    if (getDefaultView() != null) params.setTypes(getDefaultView().name());
-    return new ZSearchContext(params, getMailbox());
-  }
-
   public ZMailbox getMailbox() {
     return mMailbox;
   }
@@ -526,11 +471,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
   }
 
   @Override
-  public boolean isChatsFolder() {
-    return (View.chat == getDefaultView());
-  }
-
-  @Override
   public boolean isDeletable() {
     return mDeletable;
   }
@@ -556,19 +496,9 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     return getParent().inTrash();
   }
 
-  /** Calendars, etc. are not surfaced in IMAP. */
   @Override
-  public boolean isVisibleInImap(boolean displayMailFoldersOnly) {
-    switch (getDefaultView()) {
-      case appointment:
-      case task:
-        return false;
-      case contact:
-      case chat:
-        return !displayMailFoldersOnly;
-      default:
-        return true;
-    }
+  public boolean isVisibleInImap() {
+    return getDefaultView() != View.appointment && getDefaultView() != View.contact;
   }
 
   @Override
@@ -590,10 +520,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
   @Override
   public String getName() {
     return mName;
-  }
-
-  public String getNameURLEncoded() {
-    return URLEncoder.encode(mName, StandardCharsets.UTF_8).replace("+", "%20");
   }
 
   /**
@@ -645,29 +571,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
   }
 
   /**
-   * Returns the folder's path relative to the root
-   *
-   * @return path
-   */
-  public String getRootRelativePath() {
-    String path = getPath();
-    if (path.startsWith(ZMailbox.PATH_SEPARATOR)) {
-      return path.substring(ZMailbox.PATH_SEPARATOR.length());
-    } else {
-      return path;
-    }
-  }
-
-  public String getRootRelativePathURLEncoded() {
-    String path = getPathURLEncoded();
-    if (path.startsWith(ZMailbox.PATH_SEPARATOR)) {
-      return path.substring(ZMailbox.PATH_SEPARATOR.length());
-    } else {
-      return path;
-    }
-  }
-
-  /**
    * @return parent id of folder, or null if root folder.
    */
   public String getParentId() {
@@ -698,22 +601,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
   }
 
   /**
-   * Sets unread count.
-   *
-   * @param count unread count.
-   */
-  void setUnreadCount(int count) {
-    mUnreadCount = count;
-  }
-
-  /**
-   * @return size of all items in folder (not including sub folders) in bytes
-   */
-  public long getSize() {
-    return mSize;
-  }
-
-  /**
    * @return number of items in folder
    */
   public int getMessageCount() {
@@ -732,7 +619,7 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
    * @return number of recent items in folder (unseen)
    */
   public int getImapRECENT() throws ServiceException {
-    return mMailbox.getImapRECENT(mId);
+    return new ZMailboxImap(mMailbox).getImapRECENT(mId);
   }
 
   public int getImapRECENTCutoff(boolean inWritableSession) {
@@ -745,22 +632,13 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     }
     if (mImapRECENTCutoff == null) {
       try {
-        mImapRECENTCutoff = mMailbox.getImapRECENTCutoff(mId);
+        mImapRECENTCutoff = new ZMailboxImap(mMailbox).getImapRECENTCutoff(mId);
       } catch (ServiceException e) {
         ZimbraLog.mailbox.info("Problem determining IMAP RECENTCutoff for %s assuming 0", this, e);
         mImapRECENTCutoff = 0;
       }
     }
     return mImapRECENTCutoff;
-  }
-
-  /**
-   * Sets message count.
-   *
-   * @param count message count.
-   */
-  void setMessageCount(int count) {
-    mMessageCount = count;
   }
 
   /** Returns the "hint" as to which view to use to display the folder's contents. */
@@ -829,23 +707,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     return hasFlags() && mFlags.indexOf(Flag.syncEnabled.getFlagChar()) != -1;
   }
 
-  public boolean isNoInferiors() {
-    return hasFlags() && mFlags.indexOf(Flag.noInferiors.getFlagChar()) != -1;
-  }
-
-  /**
-   * range 0-127; defaults to 0 if not present; client can display only 0-7
-   *
-   * @return color
-   */
-  public Color getColor() {
-    return mColor;
-  }
-
-  public String getRgb() {
-    return mRgb;
-  }
-
   /**
    * remote URL (RSS, iCal, etc) this folder syncs to
    *
@@ -853,15 +714,6 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
    */
   public String getRemoteURL() {
     return mRemoteURL;
-  }
-
-  /** Last successful sync date from external URL in epoch seconds. */
-  public long getLastSyncDate() {
-    return mLastSyncDate;
-  }
-
-  public boolean isActiveSyncDisabled() {
-    return mActiveSyncDisabled;
   }
 
   /**
@@ -925,21 +777,17 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     }
   }
 
-  public RetentionPolicy getRetentionPolicy() {
-    return mRetentionPolicy;
-  }
-
   @Override
-  public ZJSONObject toZJSONObject() throws JSONException {
-    ZJSONObject jo = new ZJSONObject();
-    jo.put("id", mId);
-    jo.put("uuid", mUuid);
-    jo.put("name", mName);
+  public ObjectNode toObjectNode() {
+    ObjectNode jo = JsonNodeFactory.instance.objectNode();
+    if (mId != null) jo.put("id", mId);
+    if (mUuid != null) jo.put("uuid", mUuid);
+    if (mName != null) jo.put("name", mName);
     jo.put("path", getPath());
     jo.put("pathURLEncoded", getPathURLEncoded());
-    jo.put("parentId", mParentId);
-    jo.put("flags", mFlags);
-    jo.put("color", mColor.getName());
+    if (mParentId != null) jo.put("parentId", mParentId);
+    if (mFlags != null) jo.put("flags", mFlags);
+    if (mColor.getName() != null) jo.put("color", mColor.getName());
     jo.put("unreadCount", mUnreadCount);
     jo.put("imapUnreadCount", mImapUnreadCount);
     jo.put("itemCount", mMessageCount);
@@ -948,12 +796,12 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     jo.put("imapUIDNEXT", mImapUIDNEXT);
     jo.put("imapMODSEQ", mImapMODSEQ);
     jo.put("defaultView", mDefaultView.name());
-    jo.put("remoteUrl", mRemoteURL);
+    if (mRemoteURL != null) jo.put("remoteUrl", mRemoteURL);
     jo.put("activeSyncDisabled", mActiveSyncDisabled);
-    jo.put("effectivePermissions", mEffectivePerms);
-    jo.put("grants", mGrants);
+    if (mEffectivePerms != null) jo.put("effectivePermissions", mEffectivePerms);
+    ZObjectNode.put(jo, "grants", mGrants);
     jo.put("size", mSize);
-    jo.put("subFolders", mSubFolders);
+    ZObjectNode.put(jo, "subFolders", mSubFolders);
     jo.put("isCheckedInUI", isCheckedInUI());
     jo.put("isExcludedFromFreeBusy", isExcludedFromFreeBusy());
     jo.put("isSyncEnabled", isSyncEnabled());
@@ -969,67 +817,7 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
   }
 
   public String dump() {
-    return ZJSONObject.toString(this);
-  }
-
-  public void delete() throws ServiceException {
-    mMailbox.deleteFolder(mId);
-  }
-
-  public void deleteItem() throws ServiceException {
-    delete();
-  }
-
-  public void moveToTrash() throws ServiceException {
-    mMailbox.trashFolder(mId);
-  }
-
-  public void sync() throws ServiceException {
-    mMailbox.syncFolder(mId);
-  }
-
-  public void clearGrants() throws ServiceException {
-    mMailbox.updateFolder(mId, null, null, null, null, null, new ArrayList<>());
-  }
-
-  public void empty(boolean recursive) throws ServiceException {
-    mMailbox.emptyFolder(mId, recursive);
-  }
-
-  public void importURL(String url) throws ServiceException {
-    mMailbox.importURLIntoFolder(mId, url);
-  }
-
-  public void markRead() throws ServiceException {
-    mMailbox.markFolderRead(mId);
-  }
-
-  public void checked(boolean checked) throws ServiceException {
-    mMailbox.modifyFolderChecked(mId, checked);
-  }
-
-  public void modifySyncFlag(boolean checked) throws ServiceException {
-    mMailbox.modifyFolderSyncFlag(mId, checked);
-  }
-
-  public void modifyExcludeFreeBusy(boolean exclude) throws ServiceException {
-    mMailbox.modifyFolderExcludeFreeBusy(mId, exclude);
-  }
-
-  public void modifyColor(Color color) throws ServiceException {
-    mMailbox.modifyFolderColor(mId, color);
-  }
-
-  public void modifyFlags(String flags) throws ServiceException {
-    mMailbox.updateFolder(mId, null, null, null, null, flags, null);
-  }
-
-  public void modifyURL(String url) throws ServiceException {
-    mMailbox.modifyFolderURL(mId, url);
-  }
-
-  public void rename(String newPath) throws ServiceException {
-    mMailbox.renameFolder(mId, newPath);
+    return ToZJSONObject.toString(this);
   }
 
   public void updateImapRECENTCutoff(int lastItemId) {
@@ -1038,14 +826,4 @@ public class ZFolder implements ZItem, FolderStore, Comparable<Object>, ToZJSONO
     }
   }
 
-  public void updateFolder(
-      String name, String parentId, Color newColor, String rgbColor, String flags, List<ZGrant> acl)
-      throws ServiceException {
-    mMailbox.updateFolder(mId, name, parentId, newColor, rgbColor, flags, acl);
-  }
-
-  public int getFlagBitmask() {
-    // Also see comments in ZBaseItem::getFlagBitmask
-    throw new UnsupportedOperationException("ZFolder method not supported yet");
-  }
 }

@@ -14,7 +14,6 @@ import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.rng.UniformRandomProvider;
 import org.apache.commons.rng.simple.RandomSource;
 import org.apache.commons.text.RandomStringGenerator;
-import org.apache.hc.client5.http.classic.HttpClient;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.cookie.StandardCookieSpec;
@@ -52,22 +51,21 @@ public class ZimbraJWToken extends AuthToken {
     }
 
     public ZimbraJWToken(Account acct, long expires) {
-        this(acct, expires, false, null, null, Usage.AUTH);
+        this(acct, expires, Usage.AUTH);
     }
 
     public ZimbraJWToken(Account acct, Usage usage) {
-        this(acct, 0, false, null, null, usage);
+        this(acct, 0, usage);
     }
 
-    ZimbraJWToken(Account acct, long expires, boolean isAdmin, Account adminAcct,
-            AuthMech authMech, Usage usage) {
+    ZimbraJWToken(Account acct, long expires, Usage usage) {
         long expireTime = expires;
         if(expireTime == 0) {
             long lifetime = acct.getTimeInterval(Provisioning.A_zimbraAuthTokenLifetime, DEFAULT_AUTH_LIFETIME * 1000);
             issuedAt = System.currentTimeMillis();
             expireTime = issuedAt + lifetime;
         }
-        properties = new AuthTokenProperties(acct, isAdmin, adminAcct, expireTime, authMech, usage);
+        properties = new AuthTokenProperties(acct, false, null, expireTime, null, usage);
     }
 
     ZimbraJWToken(Claims body, String jwt) throws AuthTokenException {
@@ -226,28 +224,6 @@ public class ZimbraJWToken extends AuthToken {
         return properties.getValidityValue();
     }
 
-
-    @Override
-    public void encode(HttpClient client, HttpUriRequestBase method, boolean isAdminReq, String cookieDomain)
-            throws ServiceException {
-        String jwt = properties.getEncoded();
-        method.addHeader(Constants.AUTH_HEADER, Constants.BEARER + " " + jwt);
-        String jwtSalt = JWTUtil.getJWTSalt(jwt);
-        BasicCookieStore state = new BasicCookieStore();
-        BasicClientCookie cookie = new BasicClientCookie( ZimbraCookie.COOKIE_ZM_JWT, jwtSalt);
-        cookie.setDomain(cookieDomain);
-        cookie.setPath("/");
-        cookie.setSecure(false);
-        state.addCookie(cookie);
-        HttpClientBuilder clientBuilder = ZimbraHttpConnectionManager.getInternalHttpConnMgr().newHttpClient();
-        clientBuilder.setDefaultCookieStore(state);
-
-        RequestConfig reqConfig = RequestConfig.copy(
-            ZimbraHttpConnectionManager.getInternalHttpConnMgr().getZimbraConnMgrParams().getReqConfig())
-            .setCookieSpec(StandardCookieSpec.RELAXED).build();
-
-        clientBuilder.setDefaultRequestConfig(reqConfig);
-    }
 
     @Override
     public void encode(BasicCookieStore state, boolean isAdminReq, String cookieDomain) throws ServiceException {

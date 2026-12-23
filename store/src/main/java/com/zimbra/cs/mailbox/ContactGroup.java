@@ -609,7 +609,7 @@ public class ContactGroup {
             
             if (itemId.isLocal()) {
                 Mailbox mbox = MailboxManager.getInstance().getMailboxByAccountId(itemId.getAccountId(), false);
-                Contact contact = mbox.getContactById(octxt, itemId.getId());
+                Contact contact = new MailboxContact(mbox).getContactById(octxt, itemId.getId());
                 if (contact != null) {
                     obj = contact;
                     key = genDerefedKey(contact);
@@ -747,7 +747,8 @@ public class ContactGroup {
         protected void deref(Mailbox mbox, OperationContext octxt, SoapProtocol proxyProtocol) 
         throws ServiceException {
             // search GAL by DN
-            GalSearchParams params = new GalSearchParams(mbox.getAccount(), null);
+            GalSearchParams params = new GalSearchParams(
+                Provisioning.getInstance().getAccountByMailbox(mbox), null);
             params.setSearchEntryByDn(value);
             params.setType(GalSearchType.all);
             params.setLimit(1);
@@ -863,7 +864,7 @@ public class ContactGroup {
         }
         
         public void handle() throws ServiceException {
-            for (MailItem item : mbox.getItemList(octxt, MailItem.Type.CONTACT, -1)) {
+            for (MailItem item : new MailboxItems(mbox).getItemList(octxt, MailItem.Type.CONTACT, -1)) {
                 Contact contact = (Contact) item;
                 try {
                     migrate(contact);
@@ -900,7 +901,7 @@ public class ContactGroup {
                 // using zimbraContactHiddenAttributes? 
                 pc.modifyField(ContactConstants.A_dlist, null);
 
-                mbox.modifyContact(octxt, contact.getId(), pc);
+                new MailboxContact(mbox).modifyContact(octxt, contact.getId(), pc);
 
                 ZimbraLog.contact.info("migrated contact group %s: dlist=[%s], groupMember=[%s]",
                         contact.getId(), dlist, contactGroup.dump());

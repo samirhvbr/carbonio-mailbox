@@ -8,7 +8,6 @@ package com.zimbra.common.util;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import com.zimbra.common.service.ServiceException;
-import java.text.DateFormat;
 import java.text.DateFormatSymbols;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -225,7 +224,7 @@ public final class DateUtil {
     return start + 1;
   }
 
-  private static int skipText(String encoded, int start, boolean canTerminate)
+  private static int skipText(String encoded, int start)
       throws ParseException {
     for (int i = start, len = encoded.length(); i < len; i++) {
       char c = encoded.charAt(i);
@@ -234,7 +233,6 @@ public final class DateUtil {
         return i;
       }
     }
-    if (!canTerminate) throw new ParseException("skipped text extends to end of header", start);
     return encoded.length();
   }
 
@@ -264,7 +262,7 @@ public final class DateUtil {
 
   private static int readCalendarMonth(String encoded, int start, Calendar cal)
       throws ParseException {
-    int i = skipText(encoded, start, true);
+    int i = skipText(encoded, start);
     String monthabbr = encoded.substring(start, i);
 
     Integer month = MONTH_NUMBER.get(monthabbr.toUpperCase());
@@ -321,7 +319,7 @@ public final class DateUtil {
 
   private static int readCalendarTimeZone(String encoded, int start, Calendar cal)
       throws ParseException {
-    int i = skipText(encoded, start, true);
+    int i = skipText(encoded, start);
     // a la fin tu es las de ce monde ancien
     String zone = encoded.substring(start, i);
 
@@ -565,42 +563,6 @@ public final class DateUtil {
     } catch (ServiceException e) {
       return defaultValue;
     }
-  }
-
-  /**
-   * Returns the seconds specified by the Fixed date value otherwise -1 The format of the date is
-   * MM/dd/yyyy
-   *
-   * @param date of the fixed date in Mail Sync
-   */
-  public static long getFixedDateSecs(String date) {
-    DateFormat formatter = new SimpleDateFormat("MM/dd/yyyy");
-    Date formatDate;
-    try {
-      formatDate = formatter.parse(date);
-      return formatDate.getTime() / Constants.MILLIS_PER_SECOND;
-    } catch (ParseException e) {
-      return -1;
-    }
-  }
-
-  /**
-   * Returns the relative time in seconds specified by the time value The relative time format is
-   * specified by the user, it can be Year, Month, Week
-   *
-   * @param value of the relative time interval specified by the user in Mail Sync
-   * @param syncFieldName signifies the relative time in Years, months, weeks
-   */
-  public static long getRelativeDateSecs(String value, String syncFieldName) {
-    Calendar now = GregorianCalendar.getInstance();
-    if (syncFieldName.equals("Year")) {
-      now.add(Calendar.YEAR, Integer.parseInt(value) * -1);
-    } else if (syncFieldName.equals("Month")) {
-      now.add(Calendar.MONTH, Integer.parseInt(value) * -1);
-    } else if (syncFieldName.equals("Week")) {
-      now.add(Calendar.WEEK_OF_YEAR, Integer.parseInt(value) * -1);
-    }
-    return now.getTime().getTime() / Constants.MILLIS_PER_SECOND;
   }
 
   /**

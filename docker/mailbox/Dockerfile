@@ -11,7 +11,6 @@ COPY store/src/test/resources/timezones-test.ics  store/src/test/resources/timez
 
 # Prepare directory structure and scripts in build stage
 RUN mkdir -p /staging/opt/zextras/mailbox/jars/ && \
-    mkdir -p /staging/opt/zextras/lib/ext/nginx-lookup/ && \
     mkdir -p /staging/opt/zextras/store && \
     mkdir -p /staging/opt/zextras/mailboxd/work && \
     mkdir -p /staging/opt/zextras/log && \
@@ -58,10 +57,6 @@ RUN mkdir -p /staging/usr/bin && \
     printf '#!/bin/sh\nexec /usr/local/bin/configd localconfig "$@"\n' \
       > /staging/usr/bin/zmlocalconfig && \
     chmod +x /staging/usr/bin/zmlocalconfig && \
-    printf '#!/bin/sh\njava %s com.zimbra.cs.util.GalSyncAccountUtil "$@"\n' \
-      "${BASE_JAVA_ARGS}" \
-      > /staging/usr/bin/zmgsautil && \
-    chmod +x /staging/usr/bin/zmgsautil && \
     printf '#!/bin/sh\njava %s com.zimbra.cs.zclient.ZMailboxUtil "$@"\n' \
       "${BASE_JAVA_ARGS}" \
       > /staging/usr/bin/zmmailbox && \

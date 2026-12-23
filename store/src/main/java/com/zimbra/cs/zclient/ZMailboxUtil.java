@@ -8,41 +8,19 @@ package com.zimbra.cs.zclient;
 import static com.zextras.mailbox.quota.QuotaUsageMessages.USAGE_SCOPE_NOTE;
 
 import com.zextras.mailbox.util.ByteSizeFormatter;
-import com.zimbra.client.ZAce;
-import com.zimbra.client.ZAppointmentHit;
-import com.zimbra.client.ZAutoCompleteMatch;
-import com.zimbra.client.ZContact;
-import com.zimbra.client.ZContactHit;
-import com.zimbra.client.ZConversation;
+import com.zimbra.client.*;
 import com.zimbra.client.ZConversation.ZMessageSummary;
-import com.zimbra.client.ZConversationHit;
-import com.zimbra.client.ZEmailAddress;
-import com.zimbra.client.ZFilterRule;
-import com.zimbra.client.ZFilterRules;
-import com.zimbra.client.ZFolder;
-import com.zimbra.client.ZGetMessageParams;
-import com.zimbra.client.ZGrant;
 import com.zimbra.client.ZGrant.GranteeType;
-import com.zimbra.client.ZIdentity;
-import com.zimbra.client.ZJSONObject;
-import com.zimbra.client.ZMailbox;
 import com.zimbra.client.ZMailbox.Fetch;
 import com.zimbra.client.ZMailbox.GalEntryType;
 import com.zimbra.client.ZMailbox.OwnerBy;
 import com.zimbra.client.ZMailbox.SharedItemBy;
 import com.zimbra.client.ZMailbox.ZApptSummaryResult;
 import com.zimbra.client.ZMailbox.ZSearchGalResult;
-import com.zimbra.client.ZMessage;
+import com.zimbra.client.ZMailboxFolders;
+import com.zimbra.client.ZMailboxItems;
+import com.zimbra.client.ZMailboxTags;
 import com.zimbra.client.ZMessage.ZMimePart;
-import com.zimbra.client.ZMessageHit;
-import com.zimbra.client.ZMountpoint;
-import com.zimbra.client.ZSearchFolder;
-import com.zimbra.client.ZSearchHit;
-import com.zimbra.client.ZSearchPagerResult;
-import com.zimbra.client.ZSearchParams;
-import com.zimbra.client.ZSearchResult;
-import com.zimbra.client.ZSignature;
-import com.zimbra.client.ZTag;
 import com.zimbra.client.ZTag.Color;
 import com.zimbra.client.event.ZCreateEvent;
 import com.zimbra.client.event.ZDeleteEvent;
@@ -90,7 +68,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
-import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -118,6 +95,7 @@ import org.apache.commons.cli.GnuParser;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.apache.commons.cli.ParseException;
+import org.apache.commons.lang3.Strings;
 
 /**
  * @author schemers
@@ -426,7 +404,7 @@ public class ZMailboxUtil implements DebugListener {
           "types",
           true,
           "list of types to search for"
-              + " (message,conversation,contact,appointment,document,task,wiki)");
+              + " (message,conversation,contact,appointment,document,wiki)");
   static Option O_URL = new Option("u", "url", true, "url to connect to");
   static Option O_VERBOSE = new Option("v", "verbose", false, "verbose output");
   static Option O_VIEW =
@@ -434,7 +412,7 @@ public class ZMailboxUtil implements DebugListener {
           "V",
           "view",
           true,
-          "default type for folder (appointment,contact,conversation,document,message,task,wiki)");
+          "default type for folder (appointment,contact,conversation,document,message,wiki)");
   static Option O_NO_VALIDATION =
       new Option(null, "noValidation", false, "don't validate file content");
   static Option O_DUMPSTER = new Option(null, "dumpster", false, "search in dumpster");
@@ -1417,7 +1395,7 @@ public class ZMailboxUtil implements DebugListener {
     stdout.format(
         "mailbox: %s, size: %s, messages: %d, unread: %d%n",
         mMbox.getName(), ByteSizeFormatter.format(mMbox.getSize()), s.numMessages, s.numUnread);
-    if (StringUtil.equalIgnoreCase(mTargetAccountName, mAuthAccountName)
+    if (Strings.CI.equals(mTargetAccountName, mAuthAccountName)
         || !StringUtil.isNullOrEmpty(mAuthAccountName)) {
       stdout.format("authenticated as %s%n", mAuthAccountName);
     } else {
@@ -1448,9 +1426,9 @@ public class ZMailboxUtil implements DebugListener {
   }
 
   private ZTag lookupTag(String idOrName) throws ServiceException {
-    ZTag tag = mMbox.getTagByName(idOrName);
+    ZTag tag = new ZMailboxTags(mMbox).getTagByName(idOrName);
     if (tag == null) {
-      tag = mMbox.getTagById(idOrName);
+      tag = new ZMailboxTags(mMbox).getTagById(idOrName);
     }
     if (tag == null) {
       throw ZClientException.CLIENT_ERROR("unknown tag: " + idOrName, null);
@@ -1548,9 +1526,9 @@ public class ZMailboxUtil implements DebugListener {
     if (pathOrId == null || pathOrId.length() == 0) {
       return null;
     }
-    ZFolder folder = mMbox.getFolderById(pathOrId);
+    ZFolder folder = new ZMailboxFolders(mMbox).getFolderById(pathOrId);
     if (folder == null) {
-      folder = mMbox.getFolderByPath(pathOrId);
+      folder = new ZMailboxFolders(mMbox).getFolderByPath(pathOrId);
     }
     if (folder == null) {
       throw ZClientException.CLIENT_ERROR("unknown folder: " + pathOrId, null);
@@ -1562,9 +1540,9 @@ public class ZMailboxUtil implements DebugListener {
     if (pathOrId == null || pathOrId.length() == 0) {
       return null;
     }
-    ZFolder folder = mMbox.getFolderById(pathOrId);
+    ZFolder folder = new ZMailboxFolders(mMbox).getFolderById(pathOrId);
     if (folder == null) {
-      folder = mMbox.getFolderByPath(pathOrId);
+      folder = new ZMailboxFolders(mMbox).getFolderByPath(pathOrId);
     }
     if (folder == null) {
       throw ZClientException.CLIENT_ERROR("unknown folder: " + pathOrId, null);
@@ -1783,7 +1761,7 @@ public class ZMailboxUtil implements DebugListener {
         doCreateSignature(args);
         break;
       case CREATE_TAG:
-        ZTag ct = mMbox.createTag(args[0], tagColorOpt());
+        ZTag ct = new ZMailboxTags(mMbox).createTag(args[0], tagColorOpt());
         stdout.println(ct.getId());
         break;
       case DELETE_CONTACT:
@@ -1799,13 +1777,13 @@ public class ZMailboxUtil implements DebugListener {
         doDeleteOutgoingFilterRule(args);
         break;
       case DELETE_FOLDER:
-        mMbox.deleteFolder(lookupFolderId(args[0]));
+        new ZMailboxFolders(mMbox).deleteFolder(lookupFolderId(args[0]));
         break;
       case DELETE_IDENTITY:
         mMbox.deleteIdentity(args[0]);
         break;
       case DELETE_ITEM:
-        mMbox.deleteItem(id(args[0]), param(args, 1));
+        new ZMailboxItems(mMbox).deleteItem(id(args[0]), param(args, 1));
         break;
       case DELETE_MESSAGE:
         mMbox.deleteMessage(id(args[0]));
@@ -1814,16 +1792,16 @@ public class ZMailboxUtil implements DebugListener {
         mMbox.deleteSignature(lookupSignatureId(args[0]));
         break;
       case DELETE_TAG:
-        mMbox.deleteTag(lookupTag(args[0]).getId());
+        new ZMailboxTags(mMbox).deleteTag(lookupTag(args[0]).getId());
         break;
       case DUMPSTER_DELETE_ITEM:
-        mMbox.dumpsterDeleteItem(id(args[0]));
+        new ZMailboxItems(mMbox).dumpsterDeleteItem(id(args[0]));
         break;
       case EMPTY_DUMPSTER:
         mMbox.emptyDumpster();
         break;
       case EMPTY_FOLDER:
-        mMbox.emptyFolder(lookupFolderId(args[0]));
+        new ZMailboxFolders(mMbox).emptyFolder(lookupFolderId(args[0]));
         break;
       case EXIT:
         return ExecuteStatus.EXIT;
@@ -1835,7 +1813,7 @@ public class ZMailboxUtil implements DebugListener {
         mMbox.flagConversation(id(args[0]), paramb(args, 1, true), param(args, 2));
         break;
       case FLAG_ITEM:
-        mMbox.flagItem(id(args[0]), paramb(args, 1, true), param(args, 2));
+        new ZMailboxItems(mMbox).flagItem(id(args[0]), paramb(args, 1, true), param(args, 2));
         break;
       case FLAG_MESSAGE:
         mMbox.flagMessage(id(args[0]), paramb(args, 1, true));
@@ -1900,7 +1878,7 @@ public class ZMailboxUtil implements DebugListener {
         doHelp(args);
         break;
       case IMPORT_URL_INTO_FOLDER:
-        mMbox.importURLIntoFolder(lookupFolderId(args[0]), args[1]);
+        new ZMailboxFolders(mMbox).importURLIntoFolder(lookupFolderId(args[0]), args[1]);
         break;
       case LIST_RIGHTS:
         doListRights();
@@ -1909,10 +1887,10 @@ public class ZMailboxUtil implements DebugListener {
         mMbox.markConversationRead(id(args[0]), paramb(args, 1, true), param(args, 2));
         break;
       case MARK_ITEM_READ:
-        mMbox.markItemRead(id(args[0]), paramb(args, 1, true), param(args, 2));
+        new ZMailboxItems(mMbox).markItemRead(id(args[0]), paramb(args, 1, true), param(args, 2));
         break;
       case MARK_FOLDER_READ:
-        mMbox.markFolderRead(lookupFolderId(args[0]));
+        new ZMailboxFolders(mMbox).markFolderRead(lookupFolderId(args[0]));
         break;
       case MARK_MESSAGE_READ:
         mMbox.markMessageRead(id(args[0]), paramb(args, 1, true));
@@ -1925,7 +1903,7 @@ public class ZMailboxUtil implements DebugListener {
         mMbox.markMessageSpam(id(args[0]), paramb(args, 1, true), lookupFolderId(param(args, 2)));
         break;
       case MARK_TAG_READ:
-        mMbox.markTagRead(lookupTag(args[0]).getId());
+        new ZMailboxTags(mMbox).markTagRead(lookupTag(args[0]).getId());
         break;
       case MODIFY_CONTACT:
         doModifyContact(args);
@@ -1937,28 +1915,28 @@ public class ZMailboxUtil implements DebugListener {
         doModifyOutgoingFilterRule(args);
         break;
       case MODIFY_FOLDER_CHECKED:
-        mMbox.modifyFolderChecked(lookupFolderId(args[0]), paramb(args, 1, true));
+        new ZMailboxFolders(mMbox).modifyFolderChecked(lookupFolderId(args[0]), paramb(args, 1, true));
         break;
       case MODIFY_FOLDER_COLOR:
-        mMbox.modifyFolderColor(lookupFolderId(args[0]), ZFolder.Color.fromString(args[1]));
+        new ZMailboxFolders(mMbox).modifyFolderColor(lookupFolderId(args[0]), ZFolder.Color.fromString(args[1]));
         break;
       case MODIFY_FOLDER_EXCLUDE_FREE_BUSY:
-        mMbox.modifyFolderExcludeFreeBusy(lookupFolderId(args[0]), paramb(args, 1, true));
+        new ZMailboxFolders(mMbox).modifyFolderExcludeFreeBusy(lookupFolderId(args[0]), paramb(args, 1, true));
         break;
       case MODIFY_FOLDER_GRANT:
         doModifyFolderGrant(args);
         break;
       case MODIFY_FOLDER_FLAGS:
-        mMbox.updateFolder(lookupFolderId(args[0]), null, null, null, null, args[1], null);
+        new ZMailboxFolders(mMbox).updateFolder(lookupFolderId(args[0]), null, null, null, null, args[1], null);
         break;
       case MODIFY_FOLDER_URL:
-        mMbox.modifyFolderURL(lookupFolderId(args[0]), args[1]);
+        new ZMailboxFolders(mMbox).modifyFolderURL(lookupFolderId(args[0]), args[1]);
         break;
       case MODIFY_IDENTITY:
         mMbox.modifyIdentity(new ZIdentity(args[0], getMultiMap(args, 1)));
         break;
       case MODIFY_ITEM_FLAGS:
-        mMbox.updateItem(id(args[0]), null, null, args[1], null);
+        new ZMailboxItems(mMbox).updateItem(id(args[0]), null, null, args[1], null);
         break;
       case MODIFY_MOUNTPOINT_ENABLE_SHARED_REMINDER:
         mMbox.enableSharedReminder(lookupFolderId(args[0]), paramb(args, 1, false));
@@ -1967,13 +1945,13 @@ public class ZMailboxUtil implements DebugListener {
         doModifySignature(args);
         break;
       case MODIFY_TAG_COLOR:
-        mMbox.modifyTagColor(lookupTag(args[0]).getId(), Color.fromString(args[1]));
+        new ZMailboxTags(mMbox).modifyTagColor(lookupTag(args[0]).getId(), Color.fromString(args[1]));
         break;
       case MOVE_CONVERSATION:
         mMbox.moveConversation(id(args[0]), lookupFolderId(param(args, 1)), param(args, 2));
         break;
       case MOVE_ITEM:
-        mMbox.moveItem(id(args[0]), lookupFolderId(param(args, 1)), param(args, 2));
+        new ZMailboxItems(mMbox).moveItem(id(args[0]), lookupFolderId(param(args, 1)), param(args, 2));
         break;
       case MOVE_MESSAGE:
         mMbox.moveMessage(id(args[0]), lookupFolderId(param(args, 1)));
@@ -1988,16 +1966,16 @@ public class ZMailboxUtil implements DebugListener {
         doPostRestURL(args);
         break;
       case RECOVER_ITEM:
-        mMbox.recoverItem(id(args[0]), lookupFolderId(param(args, 1)));
+        new ZMailboxItems(mMbox).recoverItem(id(args[0]), lookupFolderId(param(args, 1)));
         break;
       case RENAME_FOLDER:
-        mMbox.renameFolder(lookupFolderId(args[0]), args[1]);
+        new ZMailboxFolders(mMbox).renameFolder(lookupFolderId(args[0]), args[1]);
         break;
       case RENAME_SIGNATURE:
         doRenameSignature(args);
         break;
       case RENAME_TAG:
-        mMbox.renameTag(lookupTag(args[0]).getId(), args[1]);
+        new ZMailboxTags(mMbox).renameTag(lookupTag(args[0]).getId(), args[1]);
         break;
       case REVOKE_RIGHT:
         doRevokeRight(args);
@@ -2012,7 +1990,7 @@ public class ZMailboxUtil implements DebugListener {
         doSelectMailbox(args);
         break;
       case SYNC_FOLDER:
-        mMbox.syncFolder(lookupFolderId(args[0]));
+        new ZMailboxFolders(mMbox).syncFolder(lookupFolderId(args[0]));
         break;
       case TAG_CONTACT:
         mMbox.tagContact(id(args[0]), lookupTag(args[1]).getId(), paramb(args, 2, true));
@@ -2022,7 +2000,7 @@ public class ZMailboxUtil implements DebugListener {
             id(args[0]), lookupTag(args[1]).getId(), paramb(args, 2, true), param(args, 3));
         break;
       case TAG_ITEM:
-        mMbox.tagItem(
+        new ZMailboxItems(mMbox).tagItem(
             id(args[0]), lookupTag(args[1]).getId(), paramb(args, 2, true), param(args, 3));
         break;
       case TAG_MESSAGE:
@@ -2140,7 +2118,7 @@ public class ZMailboxUtil implements DebugListener {
     boolean first = true;
     for (ZAppointmentHit appt : result.getAppointments()) {
       if (!first) stdout.println(",");
-      stdout.print(ZJSONObject.toString(appt));
+      stdout.print(ToZJSONObject.toString(appt));
       if (first) first = false;
     }
     stdout.println("]");
@@ -2303,7 +2281,7 @@ public class ZMailboxUtil implements DebugListener {
    */
   private ZFolder getFolderWithFullGrantInfo(String pathOrId) throws ServiceException {
     ZFolder f = lookupFolder(pathOrId);
-    return mMbox.getFolderRequestById(f.getId());
+    return new ZMailboxFolders(mMbox).getFolderRequestById(f.getId());
   }
 
   private void doGetFolderGrant(String[] args) throws ServiceException {
@@ -2413,7 +2391,7 @@ public class ZMailboxUtil implements DebugListener {
 
       if (zid != null || (type == GranteeType.all || type == GranteeType.pub)) {
         if (zid != null) grantee = zid;
-        mMbox.modifyFolderRevokeGrant(folderId, grantee);
+        new ZMailboxFolders(mMbox).modifyFolderRevokeGrant(folderId, grantee);
       } else {
         // zid is null
         /*
@@ -2433,11 +2411,11 @@ public class ZMailboxUtil implements DebugListener {
          * grant on the specified folder.   Just let it go through by issuing
          * a grant action, instead of revoke.
          */
-        mMbox.modifyFolderGrant(folderId, type, grantee, "", password);
+        new ZMailboxFolders(mMbox).modifyFolderGrant(folderId, type, grantee, "", password);
       }
 
     } else {
-      mMbox.modifyFolderGrant(folderId, type, grantee, perms, password);
+      new ZMailboxFolders(mMbox).modifyFolderGrant(folderId, type, grantee, perms, password);
     }
   }
 
@@ -2710,7 +2688,7 @@ public class ZMailboxUtil implements DebugListener {
 
   private void doCreateFolder(String[] args) throws ServiceException {
     ZFolder cf =
-        mMbox.createFolder(
+        new ZMailboxFolders(mMbox).createFolder(
             lookupFolderId(args[0], true),
             ZMailbox.getBasePath(args[0]),
             folderViewOpt(),
@@ -2760,7 +2738,7 @@ public class ZMailboxUtil implements DebugListener {
 
   private void doCreateSearchFolder(String[] args) throws ServiceException {
     ZSearchFolder csf =
-        mMbox.createSearchFolder(
+        new ZMailboxFolders(mMbox).createSearchFolder(
             lookupFolderId(args[0], true),
             ZMailbox.getBasePath(args[0]),
             args[1],
@@ -2795,7 +2773,7 @@ public class ZMailboxUtil implements DebugListener {
     }
 
     ZMountpoint cm =
-        mMbox.createMountpoint(
+        new ZMailboxFolders(mMbox).createMountpoint(
             lookupFolderId(cmPath, true),
             ZMailbox.getBasePath(cmPath),
             folderViewOpt(),
@@ -3108,19 +3086,19 @@ public class ZMailboxUtil implements DebugListener {
   private void doGetAllTags() throws ServiceException {
     if (verboseOpt()) {
       StringBuilder sb = new StringBuilder();
-      for (String tagName : mMbox.getAllTagNames()) {
-        ZTag tag = mMbox.getTagByName(tagName);
+      for (String tagName : new ZMailboxTags(mMbox).getAllTagNames()) {
+        ZTag tag = new ZMailboxTags(mMbox).getTagByName(tagName);
         if (sb.length() > 0) sb.append(",\n");
         sb.append(tag.dump());
       }
       stdout.format("[%n%s%n]%n", sb);
     } else {
-      if (mMbox.getAllTagNames().size() == 0) return;
+      if (new ZMailboxTags(mMbox).getAllTagNames().size() == 0) return;
       String hdrFormat = "%10.10s  %10.10s  %10.10s  %s%n";
       stdout.format(hdrFormat, "Id", "Unread", "Color", "Name");
       stdout.format(hdrFormat, "----------", "----------", "----------", "----------");
-      for (String tagName : mMbox.getAllTagNames()) {
-        ZTag tag = mMbox.getTagByName(tagName);
+      for (String tagName : new ZMailboxTags(mMbox).getAllTagNames()) {
+        ZTag tag = new ZMailboxTags(mMbox).getTagByName(tagName);
         stdout.format(
             "%10.10s  %10d  %10.10s  %s%n",
             tag.getId(), tag.getUnreadCount(), tag.getColor().name(), tag.getName());
@@ -3180,7 +3158,7 @@ public class ZMailboxUtil implements DebugListener {
   }
 
   private void doGetFolderRequest(String[] args) throws ServiceException {
-    ZFolder f = mMbox.getFolderRequestById(args[0]);
+    ZFolder f = new ZMailboxFolders(mMbox).getFolderRequestById(args[0]);
     stdout.println(f);
   }
 
@@ -3293,11 +3271,11 @@ public class ZMailboxUtil implements DebugListener {
   }
 
   private void doGetAllContacts(String[] args) throws ServiceException {
-    dumpContacts(mMbox.getAllContacts(lookupFolderId(folderOpt()), null, true, getList(args, 0)));
+    dumpContacts(mMbox.getAllContacts(lookupFolderId(folderOpt()), true, getList(args, 0)));
   }
 
   private void doGetContacts(String[] args) throws ServiceException {
-    dumpContacts(mMbox.getContacts(id(args[0]), null, true, getList(args, 1)));
+    dumpContacts(mMbox.getContacts(id(args[0]), true, getList(args, 1)));
   }
 
   private void doAutoComplete(String[] args) throws ServiceException {
@@ -3417,7 +3395,7 @@ public class ZMailboxUtil implements DebugListener {
   private void dumpMessage(ZMessage msg) throws ServiceException {
     stdout.format("Id: %s%n", msg.getId());
     stdout.format("Conversation-Id: %s%n", msg.getConversationId());
-    ZFolder f = mMbox.getFolderById(msg.getFolderId());
+    ZFolder f = new ZMailboxFolders(mMbox).getFolderById(msg.getFolderId());
     stdout.format("Folder: %s%n", f == null ? msg.getFolderId() : f.getPath());
     stdout.format("Subject: %s%n", msg.getSubject());
     doHeader(msg.getEmailAddresses(), "From", ZEmailAddress.EMAIL_TYPE_FROM);
@@ -3468,7 +3446,7 @@ public class ZMailboxUtil implements DebugListener {
 
   private void dumpContact(ZContact contact) throws ServiceException {
     stdout.format("Id: %s%n", contact.getId());
-    ZFolder f = mMbox.getFolderById(contact.getFolderId());
+    ZFolder f = new ZMailboxFolders(mMbox).getFolderById(contact.getFolderId());
     stdout.format("Folder: %s%n", f == null ? contact.getFolderId() : f.getPath());
     stdout.format("Date: %tD %<tR%n", contact.getMetaDataChangedDate());
     if (contact.hasTags()) stdout.format("Tags: %s%n", lookupTagNames(contact.getTagIds()));

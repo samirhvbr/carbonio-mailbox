@@ -20,6 +20,7 @@ import com.zimbra.cs.filter.ZimbraMailAdapter.KeepType;
 import com.zimbra.cs.lmtpserver.LmtpEnvelope;
 import com.zimbra.cs.mailbox.DeliveryContext;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxMail;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mime.ParsedMessage;
@@ -39,7 +40,6 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.StringReader;
-import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -103,6 +103,10 @@ public final class RuleManager {
         testMap.putAll(JsieveConfigMapHandler.getTestMap());
 
         return mgr.build();
+    }
+
+    static void reloadSieveFactory() {
+        SIEVE_FACTORY = createSieveFactory();
     }
 
     public static SieveFactory getSieveFactory() {
@@ -392,7 +396,7 @@ public final class RuleManager {
 
         try {
             boolean applyRules = true;
-            Account account = mailbox.getAccount();
+            Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
             for (String filter : filters) {
                 // Determine whether to apply rules
                 Node node = getRulesNode(account, filter);
@@ -457,7 +461,7 @@ public final class RuleManager {
                 ADMIN_OUTGOING_FILTER_RULES_AFTER_CACHE_KEY};
 
         try {
-            Account account = mailbox.getAccount();
+            Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
             for (String filter : filters) {
                 Node node = getRulesNode(account, filter);
                 if (null != node) {
@@ -524,7 +528,7 @@ public final class RuleManager {
 
     public static boolean applyRulesToExistingMessage(OperationContext octxt, Mailbox mbox, int messageId, Node node)
     throws ServiceException {
-        Message msg = mbox.getMessageById(octxt, messageId);
+        Message msg = new MailboxMail(mbox).getMessageById(octxt, messageId);
         ExistingMessageHandler handler = new ExistingMessageHandler(octxt, mbox, messageId, (int) msg.getSize());
         ZimbraMailAdapter mailAdapter = new ZimbraMailAdapter(mbox, handler);
 

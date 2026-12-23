@@ -93,7 +93,6 @@ public class MailServiceException extends ServiceException {
   public static final String CONTACT_TOO_BIG = "mail.CONTACT_TOO_BIG";
   public static final String CANNOT_GRANT = "mail.CANNOT_GRANT";
 
-  public static final String INVALID_COMMIT_ID = "mail.INVALID_COMMIT_ID";
   public static final String INVALID_IMAGE = "mail.INVALID_IMAGE";
   // TODO: in future we can consider moving not implemented to a more generic/shared error code
   public static final String NOT_IMPLEMENTED = "mail.NOT_IMPLEMENTED";
@@ -129,12 +128,12 @@ public class MailServiceException extends ServiceException {
     private static final long serialVersionUID = -3367247762350948868L;
 
     NoSuchItemException(
-        String message, String code, boolean isReceiversFault, Throwable cause, Argument... args) {
-      super(message, code, isReceiversFault, cause, args);
+        String message, String code, Throwable cause, Argument... args) {
+      super(message, code, SENDERS_FAULT, cause, args);
     }
 
-    NoSuchItemException(String message, String code, boolean isReceiversFault, Argument... args) {
-      super(message, code, isReceiversFault, null, args);
+    NoSuchItemException(String message, String code, Argument... args) {
+      super(message, code, SENDERS_FAULT, null, args);
     }
   }
 
@@ -229,7 +228,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such item: " + id,
         NO_SUCH_ITEM,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -237,7 +235,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such item uuid: " + uuid,
         NO_SUCH_ITEM,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, uuid, Argument.Type.IID));
   }
 
@@ -245,7 +242,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such item: " + name,
         NO_SUCH_ITEM,
-        SENDERS_FAULT,
         new Argument(NAME, name, Argument.Type.STR));
   }
 
@@ -253,7 +249,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such conversation: " + id,
         NO_SUCH_CONV,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -261,7 +256,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such message: " + id,
         NO_SUCH_MSG,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -277,7 +271,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such contact: " + id,
         NO_SUCH_CONTACT,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -285,7 +278,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such folder id: " + id,
         NO_SUCH_FOLDER,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -293,7 +285,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such folder uuid: " + uuid,
         NO_SUCH_FOLDER,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, uuid, Argument.Type.IID));
   }
 
@@ -301,7 +292,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such folder path: " + path,
         NO_SUCH_FOLDER,
-        SENDERS_FAULT,
         new Argument(PATH, path, Argument.Type.STR));
   }
 
@@ -310,7 +300,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such mountpoint id: " + id + "; owner = " + remoteAccountId + ", remoteId=" + remoteId,
         NO_SUCH_MOUNTPOINT,
-        SENDERS_FAULT,
         t,
         new Argument(ITEM_ID, id, Argument.Type.IID),
         new Argument(REMOTE_ACCOUNT_ID, remoteAccountId, Argument.Type.ACCTID),
@@ -327,7 +316,6 @@ public class MailServiceException extends ServiceException {
             + ", remoteId="
             + remoteId,
         NO_SUCH_MOUNTPOINT,
-        SENDERS_FAULT,
         t,
         new Argument(ITEM_ID, uuid, Argument.Type.IID),
         new Argument(REMOTE_ACCOUNT_ID, remoteAccountId, Argument.Type.ACCTID),
@@ -338,7 +326,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such appointment or task: " + id,
         NO_SUCH_CALITEM,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -346,7 +333,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such appointment or task: " + id + "; " + msg,
         NO_SUCH_CALITEM,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -354,7 +340,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such appointment or task: " + uid,
         NO_SUCH_CALITEM,
-        SENDERS_FAULT,
         new Argument(UID, uid, Argument.Type.STR));
   }
 
@@ -370,7 +355,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such appointment: " + id,
         NO_SUCH_APPT,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -378,7 +362,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such appointment: " + uid,
         NO_SUCH_APPT,
-        SENDERS_FAULT,
         new Argument(UID, uid, Argument.Type.STR));
   }
 
@@ -394,7 +377,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such task: " + id,
         NO_SUCH_TASK,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -402,7 +384,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such task: " + uid,
         NO_SUCH_TASK,
-        SENDERS_FAULT,
         new Argument(UID, uid, Argument.Type.STR));
   }
 
@@ -418,7 +399,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such document: " + path,
         NO_SUCH_ITEM,
-        SENDERS_FAULT,
         new Argument(NAME, path, Argument.Type.STR));
   }
 
@@ -426,7 +406,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such document: " + id,
         NO_SUCH_DOC,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -434,7 +413,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such document: " + uuid,
         NO_SUCH_DOC,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, uuid, Argument.Type.IID));
   }
 
@@ -442,7 +420,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such revision: " + docId + '/' + version,
         NO_SUCH_REVISION,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, docId, Argument.Type.IID),
         new Argument(REVISION, version, Argument.Type.NUM));
   }
@@ -451,7 +428,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such revision: " + docUuid + '/' + version,
         NO_SUCH_REVISION,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, docUuid, Argument.Type.IID),
         new Argument(REVISION, version, Argument.Type.NUM));
   }
@@ -460,7 +436,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such tag: " + id,
         NO_SUCH_TAG,
-        SENDERS_FAULT,
         new Argument(ITEM_ID, id, Argument.Type.IID));
   }
 
@@ -468,7 +443,6 @@ public class MailServiceException extends ServiceException {
     return new NoSuchItemException(
         "no such tag: " + name,
         NO_SUCH_TAG,
-        SENDERS_FAULT,
         new Argument(NAME, name, Argument.Type.STR));
   }
 
@@ -586,7 +560,7 @@ public class MailServiceException extends ServiceException {
 				message,
 				code,
 				SENDERS_FAULT,
-				new Argument(LIMIT, limit, Argument.Type.NUM));
+        new Argument(LIMIT, limit, Argument.Type.NUM));
 	}
 
   public static MailServiceException DOMAIN_QUOTA_EXCEEDED(long limit) {
@@ -866,11 +840,6 @@ public class MailServiceException extends ServiceException {
         SENDERS_FAULT,
         new Argument("TOKEN", token, Argument.Type.STR),
         new Argument("MAX", max, Argument.Type.NUM));
-  }
-
-  public static MailServiceException INVALID_COMMIT_ID(String commitId) {
-    return new MailServiceException(
-        "CommitId " + commitId + " not found in redo logs", INVALID_COMMIT_ID, SENDERS_FAULT);
   }
 
   public static MailServiceException MESSAGE_TOO_BIG(long maxSize, long actualSize) {

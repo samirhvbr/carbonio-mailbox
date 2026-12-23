@@ -21,6 +21,7 @@ import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxTags;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.Tag;
 import com.zimbra.cs.service.util.ItemId;
@@ -141,7 +142,7 @@ public interface DbSearchConstraints extends Cloneable {
           && itemIds.isEmpty()
           && prohibitedItemIds.isEmpty()
           && hasIndexId == null
-          && excludeHasRecipients == false
+          && !excludeHasRecipients
           && ranges.isEmpty()
           && cursorRange == null) {
         return true;
@@ -675,7 +676,7 @@ public interface DbSearchConstraints extends Cloneable {
 
     @Override
     public boolean tryDbFirst(Mailbox mbox) throws ServiceException {
-      return convId != 0 || tags.contains(mbox.getFlagById(Flag.ID_UNREAD));
+      return convId != 0 || tags.contains(new MailboxTags(mbox).getFlagById(Flag.ID_UNREAD));
     }
 
     @Override
@@ -1151,7 +1152,7 @@ public interface DbSearchConstraints extends Cloneable {
             && leaf.itemIds.isEmpty()
             && leaf.prohibitedItemIds.isEmpty()
             && leaf.hasIndexId == null
-            && leaf.excludeHasRecipients == false
+            && !leaf.excludeHasRecipients
             && leaf.ranges.isEmpty()
             && leaf.cursorRange == null) {
           onlyFolderConstraints.add(leaf);
@@ -1595,9 +1596,6 @@ public interface DbSearchConstraints extends Cloneable {
       return subfolderPath;
     }
 
-    public boolean getIncludeSubfolders() {
-      return includeSubfolders;
-    }
 
     @Override
     public int hashCode() {

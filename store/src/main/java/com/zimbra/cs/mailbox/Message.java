@@ -5,6 +5,8 @@
 
 package com.zimbra.cs.mailbox;
 
+import com.zextras.mailbox.mail.ConversationRepository;
+import com.zimbra.cs.db.DbConversation;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Strings;
 import com.zimbra.common.account.Key.AccountBy;
@@ -56,19 +58,16 @@ import com.zimbra.cs.store.StagedBlob;
 import com.zimbra.cs.util.AccountUtil;
 import com.zimbra.cs.util.AccountUtil.AccountAddressMatcher;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import javax.mail.MessagingException;
 import javax.mail.internet.MimeMessage;
 
 /**
  * @since Jun 13, 2004
  */
-public class Message extends MailItem {
+public final class Message extends MailItem {
+
+  private static final ConversationRepository CONVERSATION_REPOSITORY = new DbConversation();
 
   static class DraftInfo {
     String accountId;
@@ -102,11 +101,11 @@ public class Message extends MailItem {
     public boolean equals(Object obj) {
       if (obj instanceof DraftInfo) {
         DraftInfo dInfo = (DraftInfo) obj;
-        return StringUtil.equal(accountId, dInfo.accountId)
-            && StringUtil.equal(identityId, dInfo.identityId)
-            && StringUtil.equal(replyType, dInfo.replyType)
-            && StringUtil.equal(origId, dInfo.origId)
-            && autoSendTime == dInfo.autoSendTime;
+          if (!Objects.equals(accountId, dInfo.accountId)
+              || !Objects.equals(identityId, dInfo.identityId)
+              || !Objects.equals(replyType, dInfo.replyType)) return false;
+          return Objects.equals(origId, dInfo.origId)
+              && autoSendTime == dInfo.autoSendTime;
       }
       return false;
     }
@@ -193,7 +192,8 @@ public class Message extends MailItem {
       Metadata metaInv = meta.getMap(FN_INV, true);
       if (metaInv != null) {
         int mboxId = mbox.getId();
-        ICalTimeZone accountTZ = Util.getAccountTimeZone(mbox.getAccount());
+        ICalTimeZone accountTZ = Util.getAccountTimeZone(
+            Provisioning.getInstance().getAccountByMailbox(mbox));
         inv = Invite.decodeMetadata(mboxId, metaInv, null, accountTZ);
       }
       return new CalendarItemInfo(calItemId, owner, componentNo, inv, invChanges);
@@ -218,7 +218,7 @@ public class Message extends MailItem {
   /** this one will call back into decodeMetadata() to do our initialization. */
   Message(Mailbox mbox, UnderlyingData ud, boolean skipCache) throws ServiceException {
     super(mbox, ud, skipCache);
-    if (mData.type != Type.MESSAGE.toByte() && mData.type != Type.CHAT.toByte()) {
+    if (mData.type != Type.MESSAGE.toByte()) {
       throw new IllegalArgumentException();
     }
     if (mData.parentId < 0) {
@@ -306,14 +306,6 @@ public class Message extends MailItem {
     }
     return DbMailItem.normalize(
         ParsedAddress.getSortString(paddrs), DbMailItem.MAX_RECIPIENTS_LENGTH);
-  }
-
-  /**
-   * Returns whether the Message was sent by the owner of this mailbox. Note that this can only be
-   * set when the Message is created; it cannot be altered thereafter.
-   */
-  public boolean isFromMe() {
-    return mData.isSet(Flag.FlagInfo.FROM_ME);
   }
 
   /**
@@ -487,7 +479,7 @@ public class Message extends MailItem {
     MimeMessage mm = MessageCache.getMimeMessage(this, runConverters);
     if (mm instanceof ZMimeMessage && ZMimeMessage.usingZimbraParser()) {
       try {
-        mm = new Mime.FixedMimeMessage(mm, mMailbox.getAccount());
+        mm = new Mime.FixedMimeMessage(mm, Provisioning.getInstance().getAccountByMailbox(mMailbox));
       } catch (MessagingException e) {
         ZimbraLog.mailbox.info("could not copy MimeMessage; using original", e);
       }
@@ -587,7 +579,7 @@ public class Message extends MailItem {
       throw ServiceException.PERM_DENIED("you do not have the required rights on the folder");
     }
     Mailbox mbox = folder.getMailbox();
-    Account acct = mbox.getAccount();
+    Account acct = Provisioning.getInstance().getAccountByMailbox(mbox);
 
     String sender = pm.getSenderEmail();
 
@@ -705,7 +697,7 @@ public class Message extends MailItem {
     }
     AccountAddressMatcher acctMatcher = new AccountAddressMatcher(ownerAcct);
     for (Mountpoint sharedCal :
-        getMailbox().getCalendarMountpoints(getMailbox().getOperationContext(), SortBy.NONE)) {
+        new CalendarFolders(getMailbox()).getCalendarMountpoints(getMailbox().getOperationContext(), SortBy.NONE)) {
       if (sharedCal.canAccess(ACL.RIGHT_ACTION)) {
         String calOwner;
         Account calOwnerAcct = Provisioning.getInstance().get(AccountBy.id, sharedCal.getOwnerId());
@@ -749,12 +741,13 @@ public class Message extends MailItem {
     try {
       headerVal = getCalendarIntendedFor(getMimeMessage());
       if (headerVal != null && headerVal.length() > 0) {
-        AccountAddressMatcher acctMatcher = new AccountAddressMatcher(mMailbox.getAccount());
+        AccountAddressMatcher acctMatcher = new AccountAddressMatcher(
+            Provisioning.getInstance().getAccountByMailbox(mMailbox));
         if (!acctMatcher.matches(headerVal) && manageCalendar(headerVal)) {
           Provisioning prov = Provisioning.getInstance();
           Account ownerAcct = prov.get(AccountBy.name, headerVal);
           remoteCalendarItem =
-              mMailbox.getRemoteCalItemByUID(ownerAcct, invite.getUid(), true, false);
+              new MailboxCalendar(mMailbox).getRemoteCalItemByUID(ownerAcct, invite.getUid(), true, false);
         }
       }
     } catch (ServiceException e) {
@@ -782,7 +775,7 @@ public class Message extends MailItem {
     boolean autoAddNew;
     AccountAddressMatcher acctMatcher = null;
     private final Account account;
-    CalendarItem calItem = null;
+    Appointment calItem = null;
 
     ProcessInvitesStatus(Account acct, ParsedMessage pm) throws ServiceException {
       account = acct;
@@ -973,7 +966,7 @@ public class Message extends MailItem {
 
     boolean publicInvites = true; // used to check if any invite is non-public
     status.calItemFolderId = Mailbox.ID_FOLDER_CALENDAR;
-    CalendarItem firstCalItem = null;
+    Appointment firstCalItem = null;
     Set<String> calUidsSeen = new HashSet<>();
     for (Invite cur : invites) {
       if (!cur.isPublic()) {
@@ -1020,7 +1013,7 @@ public class Message extends MailItem {
               // If appointment is not found, fall back to the intended-for address, then finally to
               // self.
               ZOrganizer org = null;
-              CalendarItem ci = mMailbox.getCalendarItemByUid(octxt, cur.getUid());
+              Appointment ci = new MailboxCalendar(mMailbox).getCalendarItemByUid(octxt, cur.getUid());
               if (ci != null) {
                 Invite inv = ci.getInvite(cur.getRecurId());
                 if (inv == null) {
@@ -1136,7 +1129,7 @@ public class Message extends MailItem {
               new ArrayList<>(); // recipients to receive message filtered to remove private data
           Folder calFolder = null;
           try {
-            calFolder = getMailbox().getFolderById(status.calItemFolderId);
+            calFolder = new MailboxFolders(getMailbox()).getFolderById(status.calItemFolderId);
           } catch (NoSuchItemException e) {
             ZimbraLog.mailbox.warn(
                 "No such calendar folder ("
@@ -1244,7 +1237,7 @@ public class Message extends MailItem {
     boolean success = false;
 
     if (cur.getXZimbraDescriptionHtml() == null) {
-      String htmlDesc = this.getMailbox().getMsgHtmlDesc(pm);
+      String htmlDesc = new MailboxMail(this.getMailbox()).getMsgHtmlDesc(pm);
       if (!StringUtil.isNullOrEmpty(htmlDesc)) {
         cur.setXZimbraDescriptionHtml(htmlDesc);
       }
@@ -1279,7 +1272,7 @@ public class Message extends MailItem {
         Provisioning prov = Provisioning.getInstance();
         Account ownerAcct = prov.get(AccountBy.name, calendarIntendedFor);
         com.zimbra.soap.mail.type.CalendarItemInfo cii =
-            getMailbox().getRemoteCalItemByUID(ownerAcct, cur.getUid(), false, false);
+            new MailboxCalendar(getMailbox()).getRemoteCalItemByUID(ownerAcct, cur.getUid(), false, false);
         CalendarItemInfo info;
         if (cii == null) {
           info =
@@ -1304,7 +1297,7 @@ public class Message extends MailItem {
         success = true;
         return;
       }
-      status.calItem = mMailbox.getCalendarItemByUid(octxt, cur.getUid());
+      status.calItem = new MailboxCalendar(mMailbox).getCalendarItemByUid(octxt, cur.getUid());
       if (applyToCalendar
           && !ICalTok.REPLY.equals(methodTok)
           && // replies are handled elsewhere (in Mailbox.addMessage())
@@ -1319,7 +1312,7 @@ public class Message extends MailItem {
                       .getBooleanAttr(
                           Provisioning.A_zimbraPrefCalendarAllowPublishMethodInvite, false))) {
             if (status.autoAddNew) {
-              if (mMailbox.getAccount().sameAccount(cur.getOrganizerAccount())) {
+              if (Provisioning.getInstance().getAccountByMailbox(mMailbox).sameAccount(cur.getOrganizerAccount())) {
                 // Bug 100456 ZCO sends out invites before adding a calendar entry.  If server adds
                 // Calendar entry and ZCO sees that before creating its entry, ZCO gets confused.
                 LOG.info(
@@ -1331,8 +1324,8 @@ public class Message extends MailItem {
                 // mMailbox.incrementIndexDeferredCount(1);
                 int defaultFolder = Mailbox.ID_FOLDER_CALENDAR;
                 status.calItem =
-                    mMailbox.createCalendarItem(
-                        defaultFolder, flags, null, cur.getUid(), pm, cur, null);
+                    new MailboxCalendar(mMailbox).createCalendarItem(
+                        defaultFolder, flags, null, cur.getUid(), pm, cur);
                 calItemIsNew = true;
                 status.calItemFolderId = status.calItem.getFolderId();
               }
@@ -1402,7 +1395,7 @@ public class Message extends MailItem {
                     pm,
                     cur,
                     calFolderId,
-                    CalendarItem.NEXT_ALARM_KEEP_CURRENT,
+                    Appointment.NEXT_ALARM_KEEP_CURRENT,
                     true /* preserveAlarms */,
                     discardExistingInvites,
                     false /* updatePrevFolders */);
@@ -1433,9 +1426,13 @@ public class Message extends MailItem {
 
   void updateBlobData(MailboxBlob mblob) throws IOException, ServiceException {
     long size = mblob.getSize();
-    if (getSize() == size
-        && StringUtil.equal(getDigest(), mblob.getDigest())
-        && StringUtil.equal(getLocator(), mblob.getLocator())) return;
+    if (getSize() == size) {
+        String s3 = getDigest();
+        if (Objects.equals(s3, mblob.getDigest())) {
+            String s1 = getLocator();
+            if (Objects.equals(s1, mblob.getLocator())) return;
+        }
+    }
 
     mMailbox.updateSize(size - mData.size, true);
     getFolder().updateSize(0, 0, size - mData.size);
@@ -1508,8 +1505,8 @@ public class Message extends MailItem {
         && parent.getId() == (newParent == null ? -1 : newParent.mId)
         && !isDraft()
         && inSpam() == folder.inSpam()) {
-      Conversation conv = mMailbox.createConversation(Mailbox.ID_AUTO_INCREMENT, this, copy);
-      DbMailItem.changeOpenTargets(this, conv.getId());
+      Conversation conv = new MailboxMail(mMailbox).createConversation(Mailbox.ID_AUTO_INCREMENT, this, copy);
+      CONVERSATION_REPOSITORY.changeOpenTargets(getMailbox(), getId(), conv.getId());
       parent.removeChild(this);
     }
     return copy;
@@ -1534,11 +1531,17 @@ public class Message extends MailItem {
    */
   @Override
   boolean move(Folder target) throws ServiceException {
-    boolean moved = super.move(target);
-    if (moved && isDraft() && target.inTrash()) {
+    if (!beginMove(target)) {
+      return false;
+    }
+    if (!inSpam() && target.inSpam()) {
+      detach();
+    }
+    finishMove(target);
+    if (isDraft() && target.inTrash()) {
       setDraftAutoSendTime(0);
     }
-    return moved;
+    return true;
   }
 
   public ParsedMessage getParsedMessage() throws ServiceException {
@@ -1618,7 +1621,7 @@ public class Message extends MailItem {
     }
     if (hadAttachment != pm.hasAttachments()) {
       markItemModified(Change.FLAGS);
-      parent.tagChanged(mMailbox.getFlagById(Flag.ID_ATTACHED), pm.hasAttachments());
+      parent.tagChanged(new MailboxTags(mMailbox).getFlagById(Flag.ID_ATTACHED), pm.hasAttachments());
     }
 
     // make sure the "urgency" FLAGs are correct
@@ -1631,11 +1634,11 @@ public class Message extends MailItem {
       markItemModified(Change.FLAGS);
       if (urgency == Flag.BITMASK_HIGH_PRIORITY || oldUrgency == Flag.BITMASK_HIGH_PRIORITY) {
         parent.tagChanged(
-            mMailbox.getFlagById(Flag.ID_HIGH_PRIORITY), urgency == Flag.BITMASK_HIGH_PRIORITY);
+            new MailboxTags(mMailbox).getFlagById(Flag.ID_HIGH_PRIORITY), urgency == Flag.BITMASK_HIGH_PRIORITY);
       }
       if (urgency == Flag.BITMASK_LOW_PRIORITY || oldUrgency == Flag.BITMASK_LOW_PRIORITY) {
         parent.tagChanged(
-            mMailbox.getFlagById(Flag.ID_LOW_PRIORITY), urgency == Flag.BITMASK_LOW_PRIORITY);
+            new MailboxTags(mMailbox).getFlagById(Flag.ID_LOW_PRIORITY), urgency == Flag.BITMASK_LOW_PRIORITY);
       }
     }
 
@@ -1666,15 +1669,14 @@ public class Message extends MailItem {
     }
   }
 
-  @Override
-  void detach() throws ServiceException {
+  private void detach() throws ServiceException {
     MailItem parent = getParent();
     if (!(parent instanceof Conversation)) {
       return;
     }
 
     if (parent.getSize() <= 1) {
-      mMailbox.closeConversation((Conversation) parent, null);
+      new MailboxMail(mMailbox).closeConversation((Conversation) parent);
     } else {
       // remove this message from its (real) conversation
       markItemModified(Change.PARENT);
@@ -1831,7 +1833,8 @@ public class Message extends MailItem {
    */
   @Override
   protected boolean isQuotaCheckRequired() throws ServiceException {
-    Account account = getMailbox().getAccount();
+    Mailbox mailbox = getMailbox();
+    Account account = Provisioning.getInstance().getAccountByMailbox(mailbox);
     return !account.isMailAllowReceiveButNotSendWhenOverQuota();
   }
 

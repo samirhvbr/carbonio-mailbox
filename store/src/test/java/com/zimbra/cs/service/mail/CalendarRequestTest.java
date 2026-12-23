@@ -14,16 +14,15 @@ import static org.mockito.Mockito.when;
 import com.zimbra.common.mime.MimeConstants;
 import com.zimbra.common.mime.shim.JavaMailInternetAddress;
 import com.zimbra.cs.account.Account;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
+import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.Mailbox;
-import com.zimbra.cs.mailbox.MailboxLock;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.CalendarMailSender;
 import com.zimbra.cs.mailbox.calendar.Invite;
 import com.zimbra.cs.mailbox.calendar.ZAttendee;
 import com.zimbra.cs.service.mail.CalendarRequest.MailSendQueue;
 import com.zimbra.soap.ZimbraSoapContext;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import javax.mail.Address;
@@ -39,7 +38,7 @@ public class CalendarRequestTest {
   private ZimbraSoapContext zsc;
   private OperationContext octxt;
   private Mailbox mbox;
-  private CalendarItem calItem;
+  private Appointment calItem;
   private ZAttendee addedAttendee1;
   private ZAttendee addedAttendee2;
   private MailSendQueue sendQueue;
@@ -54,15 +53,11 @@ public class CalendarRequestTest {
    */
   @BeforeEach
   public void setUp() throws Exception {
-    Field lock = Mailbox.class.getDeclaredField("lock");
-    lock.setAccessible(true);
-    MailboxLock mboxLock = mock(MailboxLock.class);
     mbox = mock(Mailbox.class);
-    lock.set(mbox, mboxLock);
     octxt = mock(OperationContext.class);
     invite1 = mock(Invite.class);
     invite2 = mock(Invite.class);
-    calItem = mock(CalendarItem.class);
+    calItem = mock(Appointment.class);
     sendQueue = new CalendarRequest.MailSendQueue();
   }
 
@@ -70,7 +65,7 @@ public class CalendarRequestTest {
   * Test method for {@link
    * com.zimbra.cs.service.mail.CalendarRequest#notifyCalendarItem(com.zimbra.soap.ZimbraSoapContext,
    * com.zimbra.cs.mailbox.OperationContext, com.zimbra.cs.account.Account,
-   * com.zimbra.cs.mailbox.Mailbox, com.zimbra.cs.mailbox.CalendarItem, boolean, java.util.List,
+   * com.zimbra.cs.mailbox.Mailbox, Appointment, boolean, java.util.List,
    * boolean, com.zimbra.cs.service.mail.CalendarRequest.MailSendQueue)}.
   *
   * @throws Exception
@@ -103,7 +98,8 @@ public class CalendarRequestTest {
   when(calItem.getSubpartMessage(1)).thenReturn(mm);
   when(calItem.getSubpartMessage(2)).thenReturn(mm2);
 
-  when(mbox.getCalendarItemById(octxt, calItem.getId())).thenReturn(calItem);
+  when(calItem.getType()).thenReturn(MailItem.Type.APPOINTMENT);
+  when(mbox.getItemById(octxt, calItem.getId(), MailItem.Type.UNKNOWN)).thenReturn(calItem);
   try (MockedStatic<CalendarMailSender> calendarMailSenderMockedStatic =
     mockStatic(CalendarMailSender.class);
     MockedStatic<CalendarRequest> calendarRequestMockedStatic = mockStatic(CalendarRequest.class)) {

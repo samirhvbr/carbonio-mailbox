@@ -32,16 +32,6 @@ import com.zimbra.soap.ZimbraSoapContext;
  */
 public class DiscoverRights extends AccountDocumentHandler {
 
-    /* can't do this, RightManager might not have been initialized
-    private static final Set<? extends Right> DELEGATED_SEND_RIGHTS = 
-        Sets.newHashSet(
-                User.R_sendAs,
-                User.R_sendOnBehalfOf,
-                User.R_sendAsDistList,
-                User.R_sendOnBehalfOfDistList);
-    
-    */
-    
     private static final Set<String> DELEGATED_SEND_RIGHTS = 
         Sets.newHashSet(
                 Right.RT_sendAs,
@@ -111,7 +101,7 @@ public class DiscoverRights extends AccountDocumentHandler {
                         }
                         if (target instanceof Account) {
                             eTarget.addAttribute(AccountConstants.A_DISPLAY, ((Account) entry).getDisplayName());
-                        } else if (target instanceof Group) {
+                        } else {
                             eTarget.addAttribute(AccountConstants.A_DISPLAY, ((Group) entry).getDisplayName());
                         }
                     } else {

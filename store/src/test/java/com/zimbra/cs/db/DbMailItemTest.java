@@ -21,6 +21,8 @@ import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailItem.Type;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.MailboxManager;
+import com.zimbra.cs.mailbox.MailboxSync;
+import com.zimbra.cs.mailbox.util.TypedIdList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -53,7 +55,7 @@ public final class DbMailItemTest extends MailboxTestSuite {
     conn.closeQuietly();
   }
   private int insertIntoMailItem(int id, Type type, Integer indexId) throws ServiceException {
-    return DbUtil.executeUpdate(
+    return DbTestUtil.executeUpdate(
         conn,
         "INSERT INTO mboxgroup1.mail_item (mailbox_id, id, type, index_id, date, size, flags, tags,"
             + " mod_metadata, mod_content) VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0)",
@@ -65,7 +67,7 @@ public final class DbMailItemTest extends MailboxTestSuite {
 
 
   private int insertIntoDumpster(int id, Type type, Integer indexId) throws ServiceException {
-    return DbUtil.executeUpdate(
+    return DbTestUtil.executeUpdate(
         conn,
         "INSERT INTO mboxgroup1.mail_item_dumpster (mailbox_id, id, type, index_id, date, size,"
             + " flags, tags, mod_metadata, mod_content) VALUES(?, ?, ?, ?, 0, 0, 0, 0, 0, 0)",
@@ -120,11 +122,11 @@ public final class DbMailItemTest extends MailboxTestSuite {
     DbMailItem.setIndexIds(conn, mbox, ImmutableList.of(100, 200));
     assertEquals(
         100,
-        DbUtil.executeQuery(conn, "SELECT index_id FROM mboxgroup1.mail_item WHERE id = ?", 100)
+        DbTestUtil.executeQuery(conn, "SELECT index_id FROM mboxgroup1.mail_item WHERE id = ?", 100)
             .getInt(1));
     assertEquals(
         200,
-        DbUtil.executeQuery(
+        DbTestUtil.executeQuery(
                 conn, "SELECT index_id FROM mboxgroup1.mail_item_dumpster WHERE id = ?", 200)
             .getInt(1));
   }
@@ -165,11 +167,11 @@ public final class DbMailItemTest extends MailboxTestSuite {
     DbMailItem.resetIndexId(conn, mbox);
     assertEquals(
         0,
-        DbUtil.executeQuery(conn, "SELECT index_id FROM mboxgroup1.mail_item WHERE id = ?", 100)
+        DbTestUtil.executeQuery(conn, "SELECT index_id FROM mboxgroup1.mail_item WHERE id = ?", 100)
             .getInt(1));
     assertEquals(
         0,
-        DbUtil.executeQuery(
+        DbTestUtil.executeQuery(
                 conn, "SELECT index_id FROM mboxgroup1.mail_item_dumpster WHERE id = ?", 200)
             .getInt(1));
   }
@@ -197,7 +199,7 @@ public final class DbMailItemTest extends MailboxTestSuite {
 
     int idsInit = ids.size();
     for (int i = 0; i < beforeNowCount; i++) {
-      DbUtil.executeUpdate(
+      DbTestUtil.executeUpdate(
           conn,
           "INSERT INTO mboxgroup1.mail_item (mailbox_id, id, type, index_id, date, size, flags,"
               + " tags, mod_metadata, change_date, mod_content) VALUES(?, ?, ?, 0, 0, 0, 0, 0, 0,"
@@ -211,7 +213,7 @@ public final class DbMailItemTest extends MailboxTestSuite {
     Set<Integer> idsAddBeforeNow = DbMailItem.getIds(mbox, conn, new QueryParams(), false);
     assertEquals(beforeNowCount, idsAddBeforeNow.size() - idsInit);
     for (int i = 0; i < afterNowCount; i++) {
-      DbUtil.executeUpdate(
+      DbTestUtil.executeUpdate(
           conn,
           "INSERT INTO mboxgroup1.mail_item (mailbox_id, id, type, index_id, date, size, flags,"
               + " tags, mod_metadata, change_date, mod_content) VALUES(?, ?, ?, 0, 0, 0, 0, 0, 0,"
@@ -236,7 +238,7 @@ public final class DbMailItemTest extends MailboxTestSuite {
 
     id = 300;
     for (int i = 0; i < notDeleteCount; i++) {
-      DbUtil.executeUpdate(
+      DbTestUtil.executeUpdate(
           conn,
           "INSERT INTO mboxgroup1.mail_item (mailbox_id, id, type, index_id, date, size, flags,"
               + " tags, mod_metadata, change_date, mod_content) VALUES(?, ?, ?, 0, 0, 0, 0, 0, 0,"
@@ -247,7 +249,7 @@ public final class DbMailItemTest extends MailboxTestSuite {
           deleteNow);
     }
     for (int i = 0; i < deleteCount; i++) {
-      DbUtil.executeUpdate(
+      DbTestUtil.executeUpdate(
           conn,
           "INSERT INTO mboxgroup1.mail_item (mailbox_id, id, type, index_id, date, size, flags,"
               + " tags, mod_metadata, change_date, mod_content) VALUES(?, ?, ?, 0, 0, 0, 128, 0, 0,"
@@ -269,59 +271,30 @@ public final class DbMailItemTest extends MailboxTestSuite {
 
   @Test
   void readTombstones() throws Exception {
-    int now = (int) (System.currentTimeMillis() / 1000);
-    DbUtil.executeUpdate(
-        conn,
-        "INSERT INTO mboxgroup1.tombstone "
-            + "(mailbox_id, sequence, date, type, ids) "
-            + "VALUES(?, ?, ?, ?, ?)",
-        mbox.getId(),
-        100,
-        now,
-        MailItem.Type.MESSAGE.toByte(),
-        "1,2,3");
-    DbUtil.executeUpdate(
-        conn,
-        "INSERT INTO mboxgroup1.tombstone "
-            + "(mailbox_id, sequence, date, type, ids) "
-            + "VALUES(?, ?, ?, ?, ?)",
-        mbox.getId(),
-        100,
-        now,
-        MailItem.Type.APPOINTMENT.toByte(),
-        "11,12,13,14");
-    DbUtil.executeUpdate(
-        conn,
-        "INSERT INTO mboxgroup1.tombstone "
-            + "(mailbox_id, sequence, date, type, ids) "
-            + "VALUES(?, ?, ?, ?, ?)",
-        mbox.getId(),
-        100,
-        now,
-        MailItem.Type.CONTACT.toByte(),
-        "31,32");
-    Set<MailItem.Type> types = new HashSet<>();
-    types.add(MailItem.Type.MESSAGE);
-    List<Integer> tombstones = DbMailItem.readTombstones(mbox, conn, 0, types);
-    assertEquals(3, tombstones.size());
-    types.add(MailItem.Type.APPOINTMENT);
-    tombstones = DbMailItem.readTombstones(mbox, conn, 0, types);
-    assertEquals(7, tombstones.size());
+    new MailboxSync(mbox).beginTrackingSync();
+    int cutoff = mbox.getSyncCutoff();
+    insertTombstone(cutoff + 1, MailItem.Type.MESSAGE, "1,2,3");
+    insertTombstone(cutoff + 1, MailItem.Type.APPOINTMENT, "11,12,13,14");
+    insertTombstone(cutoff + 1, MailItem.Type.CONTACT, "31,32");
+    conn.commit();
 
-    types = new HashSet<>();
-    types.add(MailItem.Type.APPOINTMENT);
-    tombstones = DbMailItem.readTombstones(mbox, conn, 0, types);
-    assertEquals(4, tombstones.size());
+    TypedIdList tombstones = new MailboxSync(mbox).getTombstones(cutoff);
 
-    types = new HashSet<>();
-    types.add(MailItem.Type.CONTACT);
-    tombstones = DbMailItem.readTombstones(mbox, conn, 0, types);
-    assertEquals(2, tombstones.size());
-
-    types = new HashSet<>();
-    types.add(MailItem.Type.MESSAGE);
-    types.add(MailItem.Type.APPOINTMENT);
-    tombstones = DbMailItem.readTombstones(mbox, conn, 0, types);
-    assertEquals(7, tombstones.size());
+    assertEquals(3, tombstones.getIds(MailItem.Type.MESSAGE).size());
+    assertEquals(4, tombstones.getIds(MailItem.Type.APPOINTMENT).size());
+    assertEquals(2, tombstones.getIds(MailItem.Type.CONTACT).size());
+    assertEquals(9, tombstones.getAllIds().size());
   }
+
+  private void insertTombstone(int sequence, MailItem.Type type, String ids) throws ServiceException {
+    DbTestUtil.executeUpdate(
+        conn,
+        "INSERT INTO mboxgroup1.tombstone (mailbox_id, sequence, date, type, ids) VALUES(?, ?, ?, ?, ?)",
+        mbox.getId(),
+        sequence,
+        (int) (System.currentTimeMillis() / 1000),
+        type.toByte(),
+        ids);
+  }
+
 }

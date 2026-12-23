@@ -1,5 +1,5 @@
 library(
-        identifier: 'jenkins-lib-common@v5.3.1',
+        identifier: 'jenkins-lib-common@v5.6.9',
         retriever: modernSCM([
                 $class: 'GitSCMSource',
                 credentialsId: 'jenkins-integration-with-github-account',

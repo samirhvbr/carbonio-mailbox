@@ -10,6 +10,7 @@
 export default {
   branches: [
     { name: 'release/v4.36.x', range: '4.36.x' },
+    { name: 'release/v4.40.x', range: '4.40.x' },
     'main'
   ],
   tagFormat: "v${version}",
@@ -20,6 +21,7 @@ export default {
         preset: 'conventionalcommits',
         releaseRules: [
           // enable release also for refactor and build commits
+          { breaking: true, release: 'major' },
           { type: 'refactor', release: 'patch' },
           { type: 'build', release: 'patch' },
           { type: 'ci', release: 'patch' },

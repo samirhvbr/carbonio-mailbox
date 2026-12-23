@@ -5,18 +5,14 @@
 
 package com.zimbra.client;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.json.JSONException;
-
-import com.zimbra.client.event.ZModifyConversationEvent;
-import com.zimbra.client.event.ZModifyEvent;
-import com.zimbra.client.event.ZModifyMessageEvent;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
-import com.zimbra.common.zclient.ZClientException;
 
 public class ZConversation implements ZItem, ToZJSONObject {
 
@@ -79,21 +75,7 @@ public class ZConversation implements ZItem, ToZJSONObject {
         }
     }
 
-    public void modifyNotification(ZModifyEvent event) throws ServiceException {
-    	if (event instanceof ZModifyConversationEvent) {
-    		ZModifyConversationEvent cevent = (ZModifyConversationEvent) event;
-            if (cevent.getId().equals(mId)) {
-                mFlags = cevent.getFlags(mFlags);
-                mTags = cevent.getTagIds(mTags);
-                mSubject = cevent.getSubject(mSubject);
-                //mFragment = cevent.getFragment(mFragment);
-                mMessageCount = cevent.getMessageCount(mMessageCount);
-                //mRecipients = cevent.getRecipients(mRecipients);
-            }
-        }
-    }
-
-    @Override
+	@Override
     public String getId() {
         return mId;
     }
@@ -103,19 +85,15 @@ public class ZConversation implements ZItem, ToZJSONObject {
         return null;
     }
 
-    public ZMailbox getMailbox() {
-        return mMailbox;
-    }
-
     @Override
-    public ZJSONObject toZJSONObject() throws JSONException {
-        ZJSONObject jo = new ZJSONObject();
-        jo.put("id", mId);
-        jo.put("tagIds", mTags);
-        jo.put("flags", mFlags);
-        jo.put("subject", mSubject);
+    public ObjectNode toObjectNode() {
+        ObjectNode jo = JsonNodeFactory.instance.objectNode();
+        if (mId != null) jo.put("id", mId);
+        if (mTags != null) jo.put("tagIds", mTags);
+        if (mFlags != null) jo.put("flags", mFlags);
+        if (mSubject != null) jo.put("subject", mSubject);
         jo.put("messageCount", mMessageCount);
-        jo.put("messageSummaries", mMessageSummaries);
+        ZObjectNode.put(jo, "messageSummaries", mMessageSummaries);
         return jo;
     }
 
@@ -125,7 +103,7 @@ public class ZConversation implements ZItem, ToZJSONObject {
     }
 
     public String dump() {
-        return ZJSONObject.toString(this);
+        return ToZJSONObject.toString(this);
     }
 
     public String getFlags() {
@@ -175,26 +153,16 @@ public class ZConversation implements ZItem, ToZJSONObject {
             mSubject = e.getAttribute(MailConstants.E_SUBJECT, null);
         }
 
-        public Element getElement() { return mElement; }
-
-        public void modifyNotification(ZModifyMessageEvent mevent) throws ServiceException {
-            if (mevent.getId().equals(mId)) {
-                mFlags = mevent.getFlags(mFlags);
-                mTags = mevent.getTagIds(mTags);
-                mFolderId = mevent.getFolderId(mFolderId);
-            }
-        }
-
-        @Override
-        public ZJSONObject toZJSONObject() throws JSONException {
-            ZJSONObject jo = new ZJSONObject();
-            jo.put("id", mId);
-            jo.put("folderId", mFolderId);
-            jo.put("flags", mFlags);
-            jo.put("fragment", mFragment);
-            jo.put("tags", mTags);
+			@Override
+        public ObjectNode toObjectNode() {
+            ObjectNode jo = JsonNodeFactory.instance.objectNode();
+            if (mId != null) jo.put("id", mId);
+            if (mFolderId != null) jo.put("folderId", mFolderId);
+            if (mFlags != null) jo.put("flags", mFlags);
+            if (mFragment != null) jo.put("fragment", mFragment);
+            if (mTags != null) jo.put("tags", mTags);
             jo.put("size", mSize);
-            jo.put("sender", mSender);
+            if (mSender != null) jo.set("sender", mSender.toObjectNode());
             jo.put("date", mDate);
             jo.put("hasAttachment", hasAttachment());
             jo.put("hasFlags", hasFlags());
@@ -209,7 +177,7 @@ public class ZConversation implements ZItem, ToZJSONObject {
             jo.put("isRepliedTo", isRepliedTo());
             jo.put("isSentByMe", isSentByMe());
             jo.put("isUnread", isUnread());
-            jo.put("subject", mSubject);
+            if (mSubject != null) jo.put("subject", mSubject);
             return jo;
         }
 
@@ -218,19 +186,11 @@ public class ZConversation implements ZItem, ToZJSONObject {
             return String.format("[ZMessageSummary %s]", mId);
         }
 
-        public String dump() {
-            return ZJSONObject.toString(this);
-        }
-
         public long getDate() {
             return mDate;
         }
 
-        public String getFlags() {
-            return mFlags;
-        }
-
-        public String getFragment() {
+			public String getFragment() {
             return mFragment;
         }
 
@@ -248,23 +208,7 @@ public class ZConversation implements ZItem, ToZJSONObject {
             return mSender;
         }
 
-        public long getSize() {
-            return mSize;
-        }
-
-        public String getFolderId() {
-            return mFolderId;
-        }
-
-        public String getTagIds() {
-            return mTags;
-        }
-
-        public String getSubject() {
-            return mSubject;
-        }
-
-        public boolean hasFlags() {
+			public boolean hasFlags() {
             return mFlags != null && mFlags.length() > 0;
         }
 
@@ -325,95 +269,4 @@ public class ZConversation implements ZItem, ToZJSONObject {
         return mTags != null && mTags.length() > 0;
     }
 
-    public boolean hasAttachment() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.attachment.getFlagChar()) != -1;
-    }
-
-    public boolean isFlagged() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.flagged.getFlagChar()) != -1;
-    }
-
-    public boolean isSentByMe() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.sentByMe.getFlagChar()) != -1;
-    }
-
-    public boolean isUnread() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.unread.getFlagChar()) != -1;
-    }
-
-    public boolean isForwarded() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.forwarded.getFlagChar()) != -1;
-    }
-
-    public boolean isRepliedTo() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.replied.getFlagChar()) != -1;
-    }
-
-    public boolean isDraft() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.draft.getFlagChar()) != -1;
-    }
-
-    public boolean isHighPriority() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.highPriority.getFlagChar()) != -1;
-    }
-
-    public boolean isLowPriority() {
-        return hasFlags() && mFlags.indexOf(ZConversation.Flag.lowPriority.getFlagChar()) != -1;
-    }
-
-    public void delete(String tc) throws ServiceException {
-        getMailbox().deleteConversation(getId(), tc);
-    }
-
-    public void deleteItem(String tc) throws ServiceException {
-        delete(tc);
-    }
-
-    public void trash(String tc) throws ServiceException {
-        getMailbox().trashConversation(getId(), tc);
-    }
-
-    public void markRead(boolean read, String tc) throws ServiceException {
-        getMailbox().markConversationRead(getId(), read, tc);
-    }
-
-    public void flag(boolean flag, String tc) throws ServiceException {
-        getMailbox().flagConversation(getId(), flag, tc);
-    }
-
-    public void tag(String nameOrId, boolean tagged, String tc) throws ServiceException {
-        ZTag tag = mMailbox.getTag(nameOrId);
-        if (tag == null)
-            throw ZClientException.CLIENT_ERROR("unknown tag: "+nameOrId, null);
-        else
-           tag(tag, tagged, tc);
-    }
-
-    public void tag(ZTag tag, boolean tagged, String tc) throws ServiceException {
-        mMailbox.tagConversation(mId, tag.getId(), tagged, tc);
-    }
-
-    public void move(String pathOrId, String tc) throws ServiceException {
-        ZFolder destFolder = mMailbox.getFolder(pathOrId);
-        if (destFolder == null)
-            throw ZClientException.CLIENT_ERROR("unknown folder: "+pathOrId, null);
-        else
-            move(destFolder, tc);
-    }
-
-    public void move(ZFolder destFolder, String tc) throws ServiceException {
-        mMailbox.moveConversation(mId, destFolder.getId(), tc);
-    }
-
-    public void markSpam(boolean spam, String pathOrId, String tc) throws ServiceException {
-        ZFolder destFolder = mMailbox.getFolder(pathOrId);
-        if (destFolder == null)
-            throw ZClientException.CLIENT_ERROR("unknown folder: "+pathOrId, null);
-        else
-            markSpam(spam, destFolder, tc);
-    }
-
-    public void markSpam(boolean spam, ZFolder destFolder, String tc) throws ServiceException {
-        getMailbox().markConversationSpam(getId(), spam, destFolder == null ? null : destFolder.getId(), tc);
-    }
 }

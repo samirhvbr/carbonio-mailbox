@@ -11,17 +11,19 @@ import com.zimbra.common.soap.SoapProtocol;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.account.AccessManager;
 import com.zimbra.cs.account.Account;
+import com.zimbra.cs.account.Provisioning;
 import com.zimbra.cs.index.query.ConjQuery;
 import com.zimbra.cs.index.query.InQuery;
 import com.zimbra.cs.index.query.Query;
 import com.zimbra.cs.index.query.Query.Modifier;
 import com.zimbra.cs.index.query.SubQuery;
 import com.zimbra.cs.index.query.parser.QueryParser;
-import com.zimbra.cs.mailbox.CalendarItem;
+import com.zimbra.cs.mailbox.Appointment;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException.NoSuchItemException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxFolders;
 import com.zimbra.cs.mailbox.Mountpoint;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.util.IOUtil;
@@ -295,18 +297,6 @@ public final class ZimbraQuery {
     }
   }
 
-  private static final class CountCombiningOperations implements QueryOperation.RecurseCallback {
-    int num = 0;
-
-    @Override
-    public void recurseCallback(QueryOperation op) {
-      if (op instanceof CombiningQueryOperation) {
-        if (((CombiningQueryOperation) op).getNumSubOps() > 1) {
-          num++;
-        }
-      }
-    }
-  }
 
   /** Returns true if this query has at least one text query, false if it's entirely DB query. */
   public boolean hasTextOperation() {
@@ -328,17 +318,6 @@ public final class ZimbraQuery {
     return count.num;
   }
 
-  /**
-   * @return number of non-trivial (num sub-ops > 1) Combining operations (joins/unions)
-   */
-  int countNontrivialCombiningOperations() {
-    if (operation == null) {
-      return 0;
-    }
-    CountCombiningOperations count = new CountCombiningOperations();
-    operation.depthFirstRecurse(count);
-    return count.num;
-  }
 
   /** Parse the query string. */
   public ZimbraQuery(OperationContext octxt, SoapProtocol proto, Mailbox mbox, SearchParams params)
@@ -564,7 +543,9 @@ public final class ZimbraQuery {
     if (!localOps.operations.isEmpty()) {
       ZimbraLog.search.debug("LOCAL_IN=%s", localOps);
 
-      Account authAcct = octxt != null ? octxt.getAuthenticatedUser() : mailbox.getAccount();
+      Account authAcct;
+      authAcct = octxt != null ? octxt.getAuthenticatedUser()
+          : Provisioning.getInstance().getAccountByMailbox(mailbox);
 
       // Now, for all the LOCAL PARTS of the query, add the trash/spam exclusion part
       boolean includeTrash = false;
@@ -628,7 +609,7 @@ public final class ZimbraQuery {
             AccessManager.getInstance()
                 .allowPrivateAccess(
                     octxt.getAuthenticatedUser(),
-                    mailbox.getAccount(),
+                    Provisioning.getInstance().getAccountByMailbox(mailbox),
                     octxt.isUsingAdminPrivileges());
       }
 
@@ -651,13 +632,13 @@ public final class ZimbraQuery {
         // to see if there are any individual folders that they DO have rights to...
         // if there are any, then we'll need to run special searches in those
         // folders
-        Set<Folder> allVisibleFolders = mailbox.getVisibleFolders(octxt);
+        Set<Folder> allVisibleFolders = new MailboxFolders(mailbox).getVisibleFolders(octxt);
         if (allVisibleFolders == null) {
-          allVisibleFolders = new HashSet<>(mailbox.getFolderList(octxt, SortBy.NONE));
+          allVisibleFolders = new HashSet<>(new MailboxFolders(mailbox).getFolderList(octxt, SortBy.NONE));
         }
         for (Folder f : allVisibleFolders) {
           if (f.getType() == MailItem.Type.FOLDER
-              && CalendarItem.allowPrivateAccess(f, authAcct, false)) {
+              && Appointment.allowPrivateAccess(f, authAcct, false)) {
             hasFolderRightPrivateSet.add(f);
           }
         }
@@ -666,7 +647,7 @@ public final class ZimbraQuery {
         }
       }
 
-      Set<Folder> visibleFolders = mailbox.getVisibleFolders(octxt);
+      Set<Folder> visibleFolders = new MailboxFolders(mailbox).getVisibleFolders(octxt);
 
       localOps = handleLocalPermissionChecks(localOps, visibleFolders, allowPrivateAccess);
 
@@ -772,10 +753,10 @@ public final class ZimbraQuery {
         FilteredQueryResults filtered = new FilteredQueryResults(results, params);
 
         if (!params.getIncludeTagDeleted()) {
-          filtered.setFilterTagDeleted(true);
+          filtered.enableFilterTagDeleted();
         }
         if (!params.getIncludeTagMuted()) {
-          filtered.setFilterTagMuted(true);
+          filtered.enableFilterTagMuted();
         }
         results = filtered;
       }
@@ -796,11 +777,10 @@ public final class ZimbraQuery {
     public void recurseCallback(QueryOperation op) {
       if (op instanceof LuceneQueryOperation) {
         ((LuceneQueryOperation) op)
-            .addAndedClause(
+            .addAndNotClause(
                 new TermQuery(
                     new Term(
-                        LuceneFields.L_FIELD, CalendarItem.INDEX_FIELD_ITEM_CLASS + ":private")),
-                false);
+                        LuceneFields.L_FIELD, Appointment.INDEX_FIELD_ITEM_CLASS + ":private")));
       }
     }
   }

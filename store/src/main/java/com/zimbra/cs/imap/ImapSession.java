@@ -10,11 +10,10 @@ import java.util.TreeMap;
 import com.zimbra.common.mailbox.BaseItemInfo;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.ZimbraLog;
-import com.zimbra.cs.imap.ImapHandler.ImapExtension;
-import com.zimbra.cs.mailbox.Contact;
 import com.zimbra.cs.mailbox.MailItem;
 import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.Mailbox;
+import com.zimbra.cs.mailbox.MailboxImap;
 import com.zimbra.cs.mailbox.Message;
 import com.zimbra.cs.session.PendingLocalModifications;
 import com.zimbra.cs.session.PendingModifications;
@@ -65,22 +64,7 @@ public class ImapSession extends ImapListener {
         return mFolder.hasNotifications();
     }
 
-    /** Returns whether a given SELECT option is active for this folder. */
-    boolean isExtensionActivated(ImapExtension ext) {
-        switch (ext) {
-            case CONDSTORE:
-                return !mIsVirtual && handler.sessionActivated(ext);
-            default:
-                return false;
-        }
-    }
-
-    synchronized int getFootprint() {
-        // FIXME: consider saved search results, in-memory data for paged sessions
-        return mFolder instanceof ImapFolder ? mFolder.getSize() : 0;
-    }
-
-    /** If the folder is selected READ-WRITE, updates its high-water RECENT
+	/** If the folder is selected READ-WRITE, updates its high-water RECENT
      *  change ID so that subsequent IMAP sessions do not see the loaded
      *  messages as \Recent. */
     @Override
@@ -88,7 +72,7 @@ public class ImapSession extends ImapListener {
         try {
             Mailbox mbox = (Mailbox) mailbox;
             if (mbox != null && isWritable()) {
-                mbox.recordImapSession(folderId.id);
+                new MailboxImap(mbox).recordImapSession(folderId.id);
             }
         } catch (MailServiceException.NoSuchItemException nsie) {
             // don't log if the session expires because the folder was deleted out from under it
@@ -131,10 +115,9 @@ public class ImapSession extends ImapListener {
     }
 
     private void handleCreate(int changeId, BaseItemInfo item, AddedItems added) throws ServiceException {
-        if (item != null && item.getIdInMailbox() > 0) {
-            if (item.getFolderIdInMailbox() == folderId.id && (item instanceof Message || item instanceof Contact)) {
-                mFolder.handleItemCreate(changeId, item, added);
-            }
+        if (item != null && item.getIdInMailbox() > 0 && item.getFolderIdInMailbox() == folderId.id
+                && item instanceof Message) {
+            mFolder.handleItemCreate(changeId, item, added);
         }
     }
 

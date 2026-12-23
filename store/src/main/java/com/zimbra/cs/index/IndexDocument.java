@@ -102,9 +102,6 @@ public final class IndexDocument {
         document.add(new Field(LuceneFields.L_H_CC, stream));
     }
 
-    public void removeCc() {
-        document.removeFields(LuceneFields.L_H_CC);
-    }
 
     public void addEnvFrom(RFC822AddressTokenStream stream) {
         document.add(new Field(LuceneFields.L_H_X_ENV_FROM, stream));
@@ -183,10 +180,6 @@ public final class IndexDocument {
 
     public void addContactData(String value) {
         document.add(new Field(LuceneFields.L_CONTACT_DATA, value, Field.Store.NO, Field.Index.ANALYZED));
-    }
-
-    public void addObjects(String value) {
-        document.add(new Field(LuceneFields.L_OBJECTS, value, Field.Store.NO, Field.Index.ANALYZED));
     }
 
     public void addVersion(int value) {

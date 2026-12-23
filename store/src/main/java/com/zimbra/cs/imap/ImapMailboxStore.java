@@ -5,6 +5,10 @@
 
 package com.zimbra.cs.imap;
 
+import com.zimbra.common.mailbox.MailboxFolderStore;
+import com.zimbra.common.mailbox.MailboxImapStore;
+import com.zimbra.common.mailbox.MailboxItemStore;
+import com.zimbra.common.mailbox.MailboxTagStore;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.Collections;
@@ -21,7 +25,6 @@ import com.zimbra.common.mailbox.MountpointStore;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.util.InputStreamWithSize;
 import com.zimbra.common.util.ZimbraLog;
-import com.zimbra.cs.account.Account;
 import com.zimbra.cs.imap.ImapFlagCache.ImapFlag;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.OperationContext;
@@ -57,6 +60,14 @@ public abstract class ImapMailboxStore {
         return null;
     }
 
+    public abstract MailboxFolderStore getFolderStore();
+
+    public abstract MailboxTagStore getTagStore();
+
+    public abstract MailboxImapStore getImapStore();
+
+    public abstract MailboxItemStore getItemStore();
+
     public abstract ImapListener createListener(ImapFolder i4folder, ImapHandler handler) throws ServiceException;
 
     public ImapFlag getFlagByName(String name) {
@@ -83,9 +94,8 @@ public abstract class ImapMailboxStore {
     public abstract int getCurrentMODSEQ(ItemIdentifier folderId) throws ServiceException;
     public abstract boolean addressMatchesAccountOrSendAs(String givenAddress) throws ServiceException;
     public abstract MailboxStore getMailboxStore();
-    /** Returns this mailbox's Account. */
-    public abstract Account getAccount() throws ServiceException;
-    /** Returns the ID of this mailbox's Account. */
+
+	/** Returns the ID of this mailbox's Account. */
     public abstract String getAccountId();
     public abstract Collection<FolderStore> getVisibleFolders(OperationContext octxt, ImapCredentials credentials,
             String owner, ImapPath relativeTo)

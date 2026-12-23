@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.db;
 
+import com.zextras.db.DbError;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -18,10 +19,8 @@ import java.util.Set;
 import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
-import com.zimbra.common.localconfig.DebugConfig;
 import com.zimbra.common.mailbox.Color;
 import com.zimbra.common.service.ServiceException;
-import com.zimbra.common.util.ArrayUtil;
 import com.zimbra.common.util.ZimbraLog;
 import com.zimbra.cs.db.DbPool.DbConnection;
 import com.zimbra.cs.mailbox.Flag;
@@ -35,6 +34,7 @@ import com.zimbra.cs.mailbox.Metadata;
 import com.zimbra.cs.mailbox.RetentionPolicyManager;
 import com.zimbra.cs.mailbox.Tag;
 import com.zimbra.soap.mail.type.RetentionPolicy;
+import org.apache.commons.lang3.ArrayUtils;
 
 public class DbTag {
     public static final String TABLE_TAG = "tag";
@@ -122,7 +122,7 @@ public class DbTag {
             }
         } catch (SQLException e) {
             // catch item_id uniqueness constraint violation and return failure
-            if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+            if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
                 throw MailServiceException.ALREADY_EXISTS(data.id, e);
             } else {
                 throw ServiceException.FAILURE("Failed to create tag id=" + data.id + ",name=" + data.name, e);
@@ -162,14 +162,14 @@ public class DbTag {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "mi.mailbox_id = ti.mailbox_id AND ";
+            String mailboxesMatchAnd = "mi.mailbox_id = ti.mailbox_id AND ";
             stmt = conn.prepareStatement("SELECT " + DbMailItem.DB_FIELDS +
                     " FROM " + DbMailItem.getMailItemTableName(mbox, "mi") +
                     " INNER JOIN " + getTaggedItemTableName(mbox, "ti") + " ON " + mailboxesMatchAnd + "ti.item_id = mi.id" +
                     " WHERE " + inThisMailboxAnd("ti") + "type NOT IN " + DbMailItem.NON_SEARCHABLE_TYPES +
                     " AND unread > 0 AND ti.tag_id = ?");
             if (tag.getUnreadCount() > DbMailItem.RESULTS_STREAMING_MIN_ROWS) {
-                Db.getInstance().enableStreaming(stmt);
+                DbUtil.enableStreaming(stmt);
             }
             int pos = 1;
             pos = DbMailItem.setMailboxId(stmt, mbox, pos);
@@ -223,7 +223,7 @@ public class DbTag {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "mi.mailbox_id = ti.mailbox_id AND ";
+            String mailboxesMatchAnd = "mi.mailbox_id = ti.mailbox_id AND ";
             String folderconstraint = folders == null ? "" : " AND " + DbUtil.whereIn("folder_id", folders.size());
             stmt = conn.prepareStatement("SELECT " + DbMailItem.LEAF_NODE_FIELDS +
                         " FROM " + DbMailItem.getMailItemTableName(mbox, "mi") +
@@ -231,7 +231,7 @@ public class DbTag {
                         " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id = " + Flag.ID_DELETED +
                         " AND type IN " + DbMailItem.IMAP_TYPES + folderconstraint);
             if (DbMailItem.getTotalFolderSize(folders) > DbMailItem.RESULTS_STREAMING_MIN_ROWS) {
-                Db.getInstance().enableStreaming(stmt);
+                DbUtil.enableStreaming(stmt);
             }
             int pos = 1;
             pos = DbMailItem.setMailboxId(stmt, mbox, pos);
@@ -257,12 +257,12 @@ public class DbTag {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "mi.mailbox_id = ti.mailbox_id AND ";
-            stmt = conn.prepareStatement("SELECT ti.tag_id, COUNT(*), " + Db.clauseIFNULL("SUM(mi.unread)", "0") +
+            String mailboxesMatchAnd = "mi.mailbox_id = ti.mailbox_id AND ";
+            stmt = conn.prepareStatement("SELECT ti.tag_id, COUNT(*), IFNULL(SUM(mi.unread), 0)" +
                     " FROM " + DbMailItem.getMailItemTableName(mbox, "mi") +
                     " INNER JOIN " + getTaggedItemTableName(mbox, "ti") + " ON " + mailboxesMatchAnd + "ti.item_id = mi.id" +
                     " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id > 0 AND type NOT IN " + DbMailItem.NON_SEARCHABLE_TYPES +
-                    " AND " + Db.getInstance().bitAND("mi.flags", "" + Flag.BITMASK_DELETED) + " = 0" +
+                    " AND mi.flags & " + Flag.BITMASK_DELETED + " = 0" +
                     " GROUP BY ti.tag_id");
             DbMailItem.setMailboxId(stmt, mbox, 1);
 
@@ -349,7 +349,7 @@ public class DbTag {
     }
 
     static void storeTagReferences(Mailbox mbox, int itemId, MailItem.Type type, String[] tags) throws ServiceException {
-        if (!type.isLeafNode() || ArrayUtil.isEmpty(tags))
+        if (!type.isLeafNode() || ArrayUtils.isEmpty(tags))
             return;
 
         DbConnection conn = mbox.getOperationConnection();
@@ -389,10 +389,10 @@ public class DbTag {
             String primaryUpdate, sanityCheckAnd;
             if (isFlag) {
                 primaryUpdate = "flags = flags" + (add ? " + ?" : " - ?");
-                sanityCheckAnd = Db.getInstance().bitAND("flags", "?") + (add ? " = 0" : " <> 0") + " AND ";
+                sanityCheckAnd = "flags & ?" + (add ? " = 0" : " <> 0") + " AND ";
             } else {
                 if (add) {
-                    primaryUpdate = "tag_names = CASE WHEN tag_names IS NULL THEN ? ELSE " + Db.getInstance().concat("tag_names", "?") + " END";
+                    primaryUpdate = "tag_names = CASE WHEN tag_names IS NULL THEN ? ELSE CONCAT(tag_names, ?) END";
                     sanityCheckAnd = "(tag_names IS NULL OR tag_names NOT LIKE ?) AND ";
                 } else {
                     primaryUpdate = "tag_names = CASE tag_names WHEN ? THEN NULL ELSE REPLACE(tag_names, ?, '\0') END";
@@ -402,8 +402,8 @@ public class DbTag {
 
             String updateChangeID = altersModseq ? ", mod_metadata = ?, change_date = ?" : "";
 
-            for (int i = 0; i < itemIds.size(); i += Db.getINClauseBatchSize()) {
-                int count = Math.min(Db.getINClauseBatchSize(), itemIds.size() - i);
+            for (int i = 0; i < itemIds.size(); i += DbUtil.IN_CLAUSE_BATCH_SIZE) {
+                int count = Math.min(DbUtil.IN_CLAUSE_BATCH_SIZE, itemIds.size() - i);
                 stmt = conn.prepareStatement("UPDATE " + DbMailItem.getMailItemTableName(mbox) +
                         " SET " + primaryUpdate + updateChangeID +
                         " WHERE " + DbMailItem.IN_THIS_MAILBOX_AND + sanityCheckAnd + DbUtil.whereIn("id", count));
@@ -456,11 +456,11 @@ public class DbTag {
         DbConnection conn = mbox.getOperationConnection();
         PreparedStatement stmt = null;
 
-        String command = Db.supports(Db.Capability.REPLACE_INTO) ? "REPLACE" : "INSERT";
+        String sql = DbUtil.upsert(getTaggedItemTableName(mbox),
+                DbMailItem.withMailboxId("tag_id", "item_id"), DbMailItem.withMailboxId("tag_id", "item_id"), List.of());
         for (int itemId : itemIds) {
             try {
-                stmt = conn.prepareStatement(command + " INTO " + getTaggedItemTableName(mbox) +
-                        "(" + DbMailItem.MAILBOX_ID + "tag_id, item_id) VALUES (" + DbMailItem.MAILBOX_ID_VALUE + "?, ?)");
+                stmt = conn.prepareStatement(sql);
                 int pos = 1;
                 pos = DbMailItem.setMailboxId(stmt, mbox, pos);
                 stmt.setInt(pos++, tagId);
@@ -595,37 +595,25 @@ public class DbTag {
             stmt = null;
 
             // finally, update the denormalized TAG_NAMES column in the MAIL_ITEM table
-            if (Db.supports(Db.Capability.MULTITABLE_UPDATE)) {
-                String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "mi.mailbox_id = ti.mailbox_id AND ";
-                stmt = conn.prepareStatement("UPDATE " + DbMailItem.getMailItemTableName(mbox, "mi") +
-                        " INNER JOIN " + getTaggedItemTableName(mbox, "ti") + " ON " + mailboxesMatchAnd + "mi.id = ti.item_id" +
-                        " SET tag_names = REPLACE(tag_names, ?, ?), mod_metadata = ?, change_date = ?" +
-                        " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id = ?");
-                pos = 1;
-                stmt.setString(pos++, delimitTagName(oldName));
-                stmt.setString(pos++, delimitTagName(newName));
-                stmt.setInt(pos++, mbox.getOperationChangeID());
-                stmt.setInt(pos++, mbox.getOperationTimestamp());
-                pos = DbMailItem.setMailboxId(stmt, mbox, pos);
-                stmt.setInt(pos++, tag.getId());
-            } else {
-                stmt = conn.prepareStatement("UPDATE " + DbMailItem.getMailItemTableName(mbox) +
-                        " SET tag_names = REPLACE(tag_names, ?, ?), mod_metadata = ?, change_date = ?" +
-                        " WHERE " + DbMailItem.IN_THIS_MAILBOX_AND + "id IN" +
-                        " (SELECT ti.item_id FROM " + getTaggedItemTableName(mbox, "ti") + " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id = ?)");
-                pos = 1;
-                stmt.setString(pos++, delimitTagName(oldName));
-                stmt.setString(pos++, delimitTagName(newName));
-                stmt.setInt(pos++, mbox.getOperationChangeID());
-                stmt.setInt(pos++, mbox.getOperationTimestamp());
-                pos = DbMailItem.setMailboxId(stmt, mbox, pos);
-                pos = DbMailItem.setMailboxId(stmt, mbox, pos);
-                stmt.setInt(pos++, tag.getId());
-            }
+            String mailboxesMatchAnd = "mi.mailbox_id = ti.mailbox_id AND ";
+            stmt = conn.prepareStatement(DbUtil.updateInnerJoin(
+                    DbMailItem.getMailItemTableName(mbox, "mi"),
+                    getTaggedItemTableName(mbox, "ti"),
+                    mailboxesMatchAnd + "mi.id = ti.item_id",
+                    "tag_names = REPLACE(tag_names, ?, ?), mod_metadata = ?, change_date = ?",
+                    inThisMailboxAnd("ti") + "ti.tag_id = ?"));
+            pos = 1;
+            stmt.setString(pos++, delimitTagName(oldName));
+            stmt.setString(pos++, delimitTagName(newName));
+            stmt.setInt(pos++, mbox.getOperationChangeID());
+            stmt.setInt(pos++, mbox.getOperationTimestamp());
+            pos = DbMailItem.setMailboxId(stmt, mbox, pos);
+            stmt.setInt(pos++, tag.getId());
+
 
             stmt.executeUpdate();
         } catch (SQLException e) {
-            if (Db.errorMatches(e, Db.Error.DUPLICATE_ROW)) {
+            if (conn.getDb().matchesError(e, DbError.DUPLICATE_ROW)) {
                 throw MailServiceException.ALREADY_EXISTS(newName, e);
             } else {
                 throw ServiceException.FAILURE("renaming tag " + tag.getId() + " to " + tag.getName(), e);
@@ -646,31 +634,20 @@ public class DbTag {
             //   (if it was the last tag on the item, TAG_NAMES becomes NULL)
             int pos = 1;
             String delimited = delimitTagName(tag.getName());
-            if (Db.supports(Db.Capability.MULTITABLE_UPDATE)) {
-                String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "mi.mailbox_id = ti.mailbox_id AND ";
-                stmt = conn.prepareStatement("UPDATE " + DbMailItem.getMailItemTableName(mbox, "mi") +
-                        " INNER JOIN " + getTaggedItemTableName(mbox, "ti") + " ON " + mailboxesMatchAnd + "mi.id = ti.item_id" +
-                        " SET mi.tag_names = CASE mi.tag_names WHEN ? THEN NULL ELSE REPLACE(mi.tag_names, ?, '" + Db.getEscapeSequence() + "0') END, mod_metadata = ?, change_date = ?" +
-                        " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id = ?");
-                stmt.setString(pos++, delimited);
-                stmt.setString(pos++, delimited);
-                stmt.setInt(pos++, mbox.getOperationChangeID());
-                stmt.setInt(pos++, mbox.getOperationTimestamp());
-                pos = DbMailItem.setMailboxId(stmt, mbox, pos);
-                stmt.setInt(pos++, tag.getId());
-            } else {
-                stmt = conn.prepareStatement("UPDATE " + DbMailItem.getMailItemTableName(mbox) +
-                        " SET tag_names = CASE tag_names WHEN ? THEN NULL ELSE REPLACE(tag_names, ?, '" + Db.getEscapeSequence() + "0') END, mod_metadata = ?, change_date = ?" +
-                        " WHERE " + DbMailItem.IN_THIS_MAILBOX_AND + "id IN" +
-                        " (SELECT ti.item_id FROM " + getTaggedItemTableName(mbox, "ti") + " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id = ?)");
-                stmt.setString(pos++, delimited);
-                stmt.setString(pos++, delimited);
-                stmt.setInt(pos++, mbox.getOperationChangeID());
-                stmt.setInt(pos++, mbox.getOperationTimestamp());
-                pos = DbMailItem.setMailboxId(stmt, mbox, pos);
-                pos = DbMailItem.setMailboxId(stmt, mbox, pos);
-                stmt.setInt(pos++, tag.getId());
-            }
+            String mailboxesMatchAnd = "mi.mailbox_id = ti.mailbox_id AND ";
+            stmt = conn.prepareStatement(DbUtil.updateInnerJoin(
+                    DbMailItem.getMailItemTableName(mbox, "mi"),
+                    getTaggedItemTableName(mbox, "ti"),
+                    mailboxesMatchAnd + "mi.id = ti.item_id",
+                    "mi.tag_names = CASE mi.tag_names WHEN ? THEN NULL ELSE REPLACE(mi.tag_names, ?, '\\0') END, mod_metadata = ?, change_date = ?",
+                    inThisMailboxAnd("ti") + "ti.tag_id = ?"));
+            stmt.setString(pos++, delimited);
+            stmt.setString(pos++, delimited);
+            stmt.setInt(pos++, mbox.getOperationChangeID());
+            stmt.setInt(pos++, mbox.getOperationTimestamp());
+            pos = DbMailItem.setMailboxId(stmt, mbox, pos);
+            stmt.setInt(pos++, tag.getId());
+
 
             stmt.executeUpdate();
             DbPool.closeStatement(stmt);
@@ -711,11 +688,11 @@ public class DbTag {
         ResultSet rs = null;
         try {
             String orderByLimit = "";
-            if (maxItems != null && Db.supports(Db.Capability.LIMIT_CLAUSE)) {
-                orderByLimit = " ORDER BY date " + Db.getInstance().limit(maxItems);
+            if (maxItems != null) {
+                orderByLimit = " ORDER BY date " + DbUtil.limit(maxItems);
             }
 
-            String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "mi.mailbox_id = ti.mailbox_id AND ";
+            String mailboxesMatchAnd = "mi.mailbox_id = ti.mailbox_id AND ";
             stmt = conn.prepareStatement("SELECT " + DbMailItem.LEAF_NODE_FIELDS +
                     " FROM " + DbMailItem.getMailItemTableName(mbox, "mi") +
                     " INNER JOIN " + getTaggedItemTableName(mbox, "ti") + " ON " + mailboxesMatchAnd + "ti.item_id = mi.id" +
@@ -745,10 +722,10 @@ public class DbTag {
         try {
             stmt = conn.prepareStatement("UPDATE " + DbMailItem.getMailItemTableName(mbox) +
                     " SET tag_names = " +
-                        "(SELECT (CONCAT('" + Db.getEscapeSequence() + "0', GROUP_CONCAT(t.name SEPARATOR '" + Db.getEscapeSequence() + "0'), '" + Db.getEscapeSequence() + "0')" +
+                        "(SELECT (CONCAT('\\0', GROUP_CONCAT(t.name SEPARATOR '\\0'), '\\0')" +
                         " FROM tag t INNER JOIN tagged_item ti ON t.mailbox_id = ti.mailbox_id AND t.id = ti.tag_id" +
                         " WHERE ti.item_id = mi.id AND ti.tag_id > 0)" +
-                    (DebugConfig.disableMailboxGroups ? "" : " WHERE mi.mailbox_id = ?"));
+                    " WHERE mi.mailbox_id = ?");
             int pos = 1;
             pos = DbMailItem.setMailboxId(stmt, mbox, pos);
 
@@ -761,15 +738,11 @@ public class DbTag {
     }
 
     public static String inThisMailboxAnd(String alias) {
-        if (DebugConfig.disableMailboxGroups) {
-            return "";
-        } else {
-            StringBuilder sb = new StringBuilder();
-            if (!Strings.isNullOrEmpty(alias)) {
-                sb.append(alias).append('.');
-            }
-            return sb.append("mailbox_id = ? AND ").toString();
+        StringBuilder sb = new StringBuilder();
+        if (!Strings.isNullOrEmpty(alias)) {
+            sb.append(alias).append('.');
         }
+        return sb.append("mailbox_id = ? AND ").toString();
     }
 
     /** Returns the name of the table that stores {@link Tag} data.  The table
@@ -801,32 +774,5 @@ public class DbTag {
     public static String getTaggedItemTableName(Mailbox mbox, String alias) {
         return getTaggedItemTableName(mbox) + " AS " + alias;
     }
-
-    //    private static void verifyTagCounts(DbConnection conn, Mailbox mbox, Map<Integer, UnderlyingData> tdata) throws ServiceException {
-//        PreparedStatement stmt = null;
-//        ResultSet rs = null;
-//        try {
-//            String mailboxesMatchAnd = DebugConfig.disableMailboxGroups ? "" : "ti.mailbox_id = mi.mailbox_id AND ";
-//            stmt = conn.prepareStatement("SELECT ti.tag_id, mi.id, mi.unread, mi.flags, mi.type" +
-//                    " FROM " + getTaggedItemTableName(mbox, "ti") +
-//                    " INNER JOIN " + DbMailItem.getMailItemTableName(mbox, "mi") + " ON " + mailboxesMatchAnd + "mi.id = ti.item_id" +
-//                    " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id > 0 AND " + Db.getInstance().bitAND("mi.flags", String.valueOf(Flag.BITMASK_DELETED)) + " = 0");
-////                    " WHERE " + inThisMailboxAnd("ti") + "ti.tag_id > 0");
-//            DbMailItem.setMailboxId(stmt, mbox, 1);
-//            rs = stmt.executeQuery();
-//
-//            while (rs.next()) {
-//                int tagId = rs.getInt(1), itemId = rs.getInt(2), unread = rs.getInt(3), flags = rs.getInt(4), type = rs.getInt(5);
-//                System.out.println(MailItem.Type.of((byte) type) + " " + itemId + ": tag " + tdata.get(tagId).name + ": unread " + (unread > 0) +
-//                        ", deleted " + ((flags & Flag.BITMASK_DELETED) != 0) + " (flags " + flags + ")");
-//            }
-//            System.out.println("-----------------------");
-//        } catch (SQLException e) {
-//            throw ServiceException.FAILURE("consistency checking TAGGED_ITEM vs. TAG", e);
-//        } finally {
-//            DbPool.closeResults(rs);
-//            DbPool.closeStatement(stmt);
-//        }
-//    }
 
 }

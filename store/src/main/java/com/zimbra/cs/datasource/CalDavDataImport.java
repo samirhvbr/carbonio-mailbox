@@ -22,7 +22,6 @@ import com.zimbra.cs.dav.client.DavObject;
 import com.zimbra.cs.dav.client.DavRequest;
 import com.zimbra.cs.db.DbDataSource;
 import com.zimbra.cs.db.DbDataSource.DataSourceItem;
-import com.zimbra.cs.mailbox.CalendarItem;
 import com.zimbra.cs.mailbox.Flag;
 import com.zimbra.cs.mailbox.Folder;
 import com.zimbra.cs.mailbox.MailItem;
@@ -30,7 +29,11 @@ import com.zimbra.cs.mailbox.MailServiceException;
 import com.zimbra.cs.mailbox.MailServiceException.NoSuchItemException;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.MailItem.CustomMetadata;
-import com.zimbra.cs.mailbox.Mailbox.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar.SetCalendarItemData;
+import com.zimbra.cs.mailbox.MailboxCalendar;
+import com.zimbra.cs.mailbox.MailboxFolders;
+import com.zimbra.cs.mailbox.MailboxItems;
+import com.zimbra.cs.mailbox.MailboxSync;
 import com.zimbra.cs.mailbox.Metadata;
 import com.zimbra.cs.mailbox.OperationContext;
 import com.zimbra.cs.mailbox.calendar.Invite;
@@ -84,7 +87,7 @@ public class CalDavDataImport extends MailItemImport {
     try {
       CustomMetadata custom = new CustomMetadata(CUSTOM_METADATA_SECTION);
       custom.put(CUSTOM_METADATA_KEY_LAST_SUCCESSFUL_SYNC_MS, String.valueOf(System.currentTimeMillis()));
-      mbox.setCustomData(octxt, folderId, MailItem.Type.FOLDER, custom);
+      new MailboxItems(mbox).setCustomData(octxt, folderId, MailItem.Type.FOLDER, custom);
     } catch (ServiceException e) {
       ZimbraLog.datasource.warn(
           "Unable to persist CalDAV last successful sync timestamp for folder %d", folderId, e);
@@ -95,12 +98,12 @@ public class CalDavDataImport extends MailItemImport {
   public void importData(List<Integer> folderIds, boolean fullSync) throws ServiceException {
     ArrayList<CalendarFolder> folders = new ArrayList<>();
     try {
-      mbox.beginTrackingSync();
+      new MailboxSync(mbox).beginTrackingSync();
       if (folderIds != null) for (int fid : folderIds) folders.add(new CalendarFolder(fid));
       else folders = syncFolders();
       OperationContext octxt = new OperationContext(mbox);
       for (CalendarFolder f : folders) {
-        f.folder = mbox.getFolderById(octxt, f.id);
+        f.folder = new MailboxFolders(mbox).getFolderById(octxt, f.id);
         if (f.folder.getDefaultView() == MailItem.Type.APPOINTMENT) {
           sync(octxt, f);
         }
@@ -226,19 +229,19 @@ public class CalDavDataImport extends MailItemImport {
     HashMap<String, DataSourceItem> allFolders = getAllFolderMappings(ds);
     Folder rootFolder = null;
     try {
-      rootFolder = mbox.getFolderById(octxt, getRootFolderId(ds));
+      rootFolder = new MailboxFolders(mbox).getFolderById(octxt, getRootFolderId(ds));
     } catch (NoSuchItemException e) {
       // folder may be deleted. delete the datasource
       ZimbraLog.datasource.info(
           "Folder %d was deleted.  Deleting data source %s.", getRootFolderId(ds), ds.getName());
-      mbox.getAccount().deleteDataSource(ds.getId());
+      Provisioning.getInstance().getAccountByMailbox(mbox).deleteDataSource(ds.getId());
       // return empty array
       return new ArrayList<>(0);
     }
     List<Integer> deleted = new ArrayList<>();
     int lastSync = (int) rootFolder.getLastSyncDate();
     if (lastSync > 0) {
-      deleted.addAll(mbox.getTombstones(lastSync).getAllIds());
+      deleted.addAll(new MailboxSync(mbox).getTombstones(lastSync).getAllIds());
     }
     CalDavClient client = getClient();
     Map<String, DavObject> calendars = client.getCalendars();
@@ -261,7 +264,7 @@ public class CalDavDataImport extends MailItemImport {
         }
         // check if the folder is valid
         try {
-          folder = mbox.getFolderById(octxt, f.itemId);
+          folder = new MailboxFolders(mbox).getFolderById(octxt, f.itemId);
         } catch (ServiceException se) {
           if (se.getCode() != MailServiceException.NO_SUCH_FOLDER) {
             throw se;
@@ -272,7 +275,7 @@ public class CalDavDataImport extends MailItemImport {
       if (f.itemId == 0) {
         try {
           // check if we can use the folder
-          folder = mbox.getFolderByName(octxt, rootFolder.getId(), name);
+          folder = new MailboxFolders(mbox).getFolderByName(octxt, rootFolder.getId(), name);
           if (folder.getDefaultView() != MailItem.Type.APPOINTMENT) {
             name = name + " (" + getDataSource().getName() + ")";
             folder = null;
@@ -285,7 +288,7 @@ public class CalDavDataImport extends MailItemImport {
           fopt.setDefaultView(MailItem.Type.APPOINTMENT)
               .setFlags(DEFAULT_FOLDER_FLAGS)
               .setColor(getDefaultColor());
-          folder = mbox.createFolder(octxt, name, rootFolder.getId(), fopt);
+          folder = new MailboxFolders(mbox).createFolder(octxt, name, rootFolder.getId(), fopt);
         }
         f.itemId = folder.getId();
         f.folderId = folder.getFolderId();
@@ -296,7 +299,7 @@ public class CalDavDataImport extends MailItemImport {
         }
         f.remoteId = url;
         cf.id = f.itemId;
-        mbox.setSyncDate(octxt, folder.getId(), mbox.getLastChangeID());
+        new MailboxSync(mbox).setSyncDate(octxt, folder.getId(), mbox.getLastChangeID());
         DbDataSource.addMapping(ds, f);
       } else if (f.md == null) {
         ZimbraLog.datasource.warn("syncFolders: empty metadata for item %d", f.itemId);
@@ -319,7 +322,7 @@ public class CalDavDataImport extends MailItemImport {
       if (!fname.equals(name)) {
         ZimbraLog.datasource.warn("renaming folder %s to %s", fname, name);
         try {
-          mbox.rename(octxt, f.itemId, MailItem.Type.FOLDER, name, folder.getFolderId());
+          new MailboxItems(mbox).rename(octxt, f.itemId, MailItem.Type.FOLDER, name, folder.getFolderId());
         } catch (ServiceException e) {
           ZimbraLog.datasource.warn("folder rename failed", e);
         }
@@ -333,7 +336,7 @@ public class CalDavDataImport extends MailItemImport {
       int[] fidArray = new int[allFolders.size()];
       int i = 0;
       for (DataSourceItem f : allFolders.values()) {
-        Folder folder = mbox.getFolderById(octxt, f.itemId);
+        Folder folder = new MailboxFolders(mbox).getFolderById(octxt, f.itemId);
         if (folder != null && folder.getDefaultView() != MailItem.Type.APPOINTMENT) {
           continue;
         }
@@ -344,13 +347,13 @@ public class CalDavDataImport extends MailItemImport {
       if (!fids.isEmpty()) {
         DbDataSource.deleteMappings(ds, fids);
         try {
-          mbox.delete(octxt, fidArray, MailItem.Type.FOLDER, null);
+          new MailboxItems(mbox).delete(octxt, fidArray, MailItem.Type.FOLDER, null);
         } catch (ServiceException e) {
           ZimbraLog.datasource.warn("folder delete failed", e);
         }
       }
     }
-    mbox.setSyncDate(octxt, rootFolder.getId(), mbox.getLastChangeID());
+    new MailboxSync(mbox).setSyncDate(octxt, rootFolder.getId(), mbox.getLastChangeID());
     return ret;
   }
 
@@ -411,7 +414,7 @@ public class CalDavDataImport extends MailItemImport {
     String url = folder.remoteId;
     switch (mitem.getType()) {
       case APPOINTMENT:
-        url += ((CalendarItem) mitem).getUid() + ".ics";
+        url += ((com.zimbra.cs.mailbox.Appointment) mitem).getUid() + ".ics";
         break;
       default:
         String name = mitem.getName();
@@ -451,7 +454,7 @@ public class CalDavDataImport extends MailItemImport {
       }
       // push modified appt
       ZimbraLog.datasource.debug("pushModify: sending appointment %s", item.remoteId);
-      String etag = putAppointment((CalendarItem) mitem, item);
+      String etag = putAppointment((com.zimbra.cs.mailbox.Appointment) mitem, item);
       if (etag == null) {
         Appointment appt = mClient.getEtag(item.remoteId);
         etag = appt.etag;
@@ -468,7 +471,7 @@ public class CalDavDataImport extends MailItemImport {
     }
   }
 
-  private String putAppointment(CalendarItem calItem, DataSourceItem dsItem)
+  private String putAppointment(com.zimbra.cs.mailbox.Appointment calItem, DataSourceItem dsItem)
       throws ServiceException, IOException, DavException {
     StringBuilder buf = new StringBuilder();
     ArrayList<String> recipients = new ArrayList<>();
@@ -591,7 +594,7 @@ public class CalDavDataImport extends MailItemImport {
         mi = null;
       }
       try {
-        mbox.delete(octxt, item.itemId, MailItem.Type.UNKNOWN);
+        new MailboxItems(mbox).delete(octxt, item.itemId, MailItem.Type.UNKNOWN);
       } catch (ServiceException se) {
         ZimbraLog.datasource.warn(
             "Error deleting remotely deleted item %d (%s)", item.itemId, dsItem.remoteId);
@@ -617,7 +620,8 @@ public class CalDavDataImport extends MailItemImport {
 
       try {
         vcalendar = ZCalendar.ZCalendarBuilder.build(appt.data);
-        List<Invite> invites = Invite.createFromCalendar(mbox.getAccount(), null, vcalendar, true);
+        List<Invite> invites = Invite.createFromCalendar(
+            Provisioning.getInstance().getAccountByMailbox(mbox), null, vcalendar, true);
         if (invites.size() > 1) exceptions = new SetCalendarItemData[invites.size() - 1];
 
         int pos = 0;
@@ -637,7 +641,7 @@ public class CalDavDataImport extends MailItemImport {
         return null;
       }
       mi =
-          mbox.setCalendarItem(
+          new MailboxCalendar(mbox).setCalendarItem(
               octxt,
               where.getId(),
               0,
@@ -645,7 +649,7 @@ public class CalDavDataImport extends MailItemImport {
               main,
               exceptions,
               null,
-              CalendarItem.NEXT_ALARM_KEEP_CURRENT);
+              com.zimbra.cs.mailbox.Appointment.NEXT_ALARM_KEEP_CURRENT);
       dsItem.itemId = mi.getId();
       dsItem.folderId = mi.getFolderId();
       if (isCreate) {
@@ -687,7 +691,7 @@ public class CalDavDataImport extends MailItemImport {
       if (shouldPushLocalChanges(lastSync)) { // Don't push local changes during initial sync or in import-only mode.
         // push local deletion
         List<Integer> deleted = new ArrayList<>();
-        for (int itemId : mbox.getTombstones(lastSync).getAllIds()) {
+        for (int itemId : new MailboxSync(mbox).getTombstones(lastSync).getAllIds()) {
           if (deletedFromRemote.contains(itemId)) {
             continue; // was just deleted from sync
           }
@@ -698,7 +702,7 @@ public class CalDavDataImport extends MailItemImport {
         HashSet<Integer> fid = new HashSet<>();
         fid.add(Mailbox.ID_FOLDER_TRASH);
         List<Integer> trashed =
-            mbox.getModifiedItems(octxt, lastSync, MailItem.Type.UNKNOWN, fid).getFirst();
+            new MailboxSync(mbox).getModifiedItems(octxt, lastSync, MailItem.Type.UNKNOWN, fid).getFirst();
         deleted.addAll(trashed);
 
         if (!deleted.isEmpty()) {
@@ -710,7 +714,7 @@ public class CalDavDataImport extends MailItemImport {
         fid.clear();
         fid.add(syncFolder.getId());
         List<Integer> modified =
-            mbox.getModifiedItems(octxt, lastSync, MailItem.Type.UNKNOWN, fid).getFirst();
+            new MailboxSync(mbox).getModifiedItems(octxt, lastSync, MailItem.Type.UNKNOWN, fid).getFirst();
         for (int itemId : modified) {
           MailItem item = mbox.getItemById(octxt, itemId, MailItem.Type.UNKNOWN);
           if (modifiedFromRemote.containsKey(itemId)
@@ -742,6 +746,6 @@ public class CalDavDataImport extends MailItemImport {
       currentSync = mbox.getLastChangeID();
       lastSync = currentSync;
     }
-    mbox.setSyncDate(octxt, syncFolder.getId(), currentSync);
+    new MailboxSync(mbox).setSyncDate(octxt, syncFolder.getId(), currentSync);
   }
 }

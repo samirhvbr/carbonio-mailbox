@@ -5,6 +5,7 @@
 
 package com.zimbra.cs.mailbox.util;
 
+import com.zextras.db.MariaDB;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -348,7 +349,7 @@ public final class MetadataDump {
             }
 
             // Get data from db.
-            DbPool.global();
+            DbPool.global(MariaDB.fromLocalConfig());
             DbConnection conn = null;
 
             try {

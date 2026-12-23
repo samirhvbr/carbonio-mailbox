@@ -44,7 +44,9 @@ public class GetAccountInfo extends AccountDocumentHandler {
     Account account = prov.get(AccountBy.fromString(key), value, zsc.getAuthToken());
 
     // prevent directory harvest attack, mask no such account as permission denied
-    if (account == null) throw ServiceException.PERM_DENIED("can not access account");
+    if (account == null || !canAccessAccount(zsc, account)) {
+      throw ServiceException.PERM_DENIED("can not access account");
+    }
 
     Element response = zsc.createElement(AccountConstants.GET_ACCOUNT_INFO_RESPONSE);
     response.addAttribute(AccountConstants.E_NAME, account.getName(), Element.Disposition.CONTENT);
@@ -80,15 +82,13 @@ public class GetAccountInfo extends AccountDocumentHandler {
     Server server = prov.getServer(account);
     String hostname = server.getAttr(Provisioning.A_zimbraServiceHostname);
     Domain domain = prov.getDomain(account);
-    if (server != null && hostname != null) {
+    if (hostname != null) {
       String httpSoap = URLUtil.getSoapPublicURL(server, domain, false);
       String httpsSoap = URLUtil.getSoapPublicURL(server, domain, true);
 
-      if (httpSoap != null) {
-        response.addAttribute(
-            AccountConstants.E_SOAP_URL /* soapURL */, httpSoap, Element.Disposition.CONTENT);
-      }
-      if (httpsSoap != null && !httpsSoap.equalsIgnoreCase(httpSoap)) {
+      response.addAttribute(
+          AccountConstants.E_SOAP_URL /* soapURL */, httpSoap, Element.Disposition.CONTENT);
+      if (!httpsSoap.equalsIgnoreCase(httpSoap)) {
         /* Note: addAttribute with Element.Disposition.CONTENT REPLACEs any previous attribute with the same name.
          * i.e. Will NOT end up with both httpSoap and httpsSoap as values for "soapURL"
          */
@@ -96,15 +96,11 @@ public class GetAccountInfo extends AccountDocumentHandler {
             AccountConstants.E_SOAP_URL /* soapURL */, httpsSoap, Element.Disposition.CONTENT);
       }
       String pubUrl = URLUtil.getPublicURLForDomain(server, domain, "", true);
-      if (pubUrl != null) {
-        response.addAttribute(AccountConstants.E_PUBLIC_URL, pubUrl, Element.Disposition.CONTENT);
-      }
+      response.addAttribute(AccountConstants.E_PUBLIC_URL, pubUrl, Element.Disposition.CONTENT);
       if (AccessManager.getInstance().isAdequateAdminAccount(account)) {
         String publicAdminUrl = URLUtil.getPublicAdminConsoleURLForDomain(server, domain);
-        if (publicAdminUrl != null) {
-          response.addAttribute(
-              AccountConstants.E_ADMIN_URL, publicAdminUrl, Element.Disposition.CONTENT);
-        }
+        response.addAttribute(
+            AccountConstants.E_ADMIN_URL, publicAdminUrl, Element.Disposition.CONTENT);
       }
       String changePasswordUrl = null;
       if (domain != null) {

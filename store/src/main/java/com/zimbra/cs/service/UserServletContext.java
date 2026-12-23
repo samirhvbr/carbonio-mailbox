@@ -70,7 +70,6 @@ public class UserServletContext {
     public ItemId itemId;
     public MailItem target;
     public SortBy sortBy;
-    public FakeFolder fakeTarget = null;
     public int[] reqListIds;
     public ArrayList<Item> requestedItems;
     public boolean fromDumpster;
@@ -147,20 +146,6 @@ public class UserServletContext {
         @Override
         public void remove() {
         }
-    }
-
-    public static class FakeFolder {
-        private final String account;
-        private final String path;
-        private final String name;
-        public FakeFolder(String targetAccount, String calPath, String calName) {
-            account = targetAccount;
-            path = calPath;
-            name =  calName;
-        }
-        public String getAccount() { return account; }
-        public String getPath() { return path; }
-        public String getName() { return name; }
     }
 
     public UserServletContext(HttpServletRequest request, HttpServletResponse response, UserServlet srvlt)
@@ -486,102 +471,6 @@ public class UserServletContext {
 
     public String getTypesString() {
         return params.get(UserServlet.QP_TYPES);
-    }
-
-    public String getAction() {
-        return params.get(UserServlet.QP_ACTION);
-    }
-
-    public String getBodypart() {
-        return params.get(UserServlet.QP_BODYPART);
-    }
-
-    public String getColor() {
-        return params.get(UserServlet.QP_COLOR);
-    }
-
-    public String getDate() {
-        return params.get(UserServlet.QP_DATE);
-    }
-
-    public String getExCompNum() {
-        return params.get(UserServlet.QP_EX_COMP_NUM);
-    }
-
-    public String getExInvId() {
-        return params.get(UserServlet.QP_EX_INV_ID);
-    }
-
-    public String getFmt() {
-        return params.get(UserServlet.QP_FMT);
-    }
-
-    public String getFolderIds() {
-        return params.get(UserServlet.QP_FOLDER_IDS);
-    }
-
-    public String getImId() {
-        return params.get(UserServlet.QP_IM_ID);
-    }
-
-    public String getImPart() {
-        return params.get(UserServlet.QP_IM_PART);
-    }
-
-    public String getImXim() {
-        return params.get(UserServlet.QP_IM_XIM);
-    }
-
-    public String getInstDuration() {
-        return params.get(UserServlet.QP_INST_DURATION);
-    }
-
-    public String getInstStartTime() {
-        return params.get(UserServlet.QP_INST_START_TIME);
-    }
-
-    public String getInvCompNum() {
-        return params.get(UserServlet.QP_INV_COMP_NUM);
-    }
-
-    public String getInvId() {
-        return params.get(UserServlet.QP_INV_ID);
-    }
-
-    public String getNotoolbar() {
-        return params.get(UserServlet.QP_NOTOOLBAR);
-    }
-
-    public String getNumdays() {
-        return params.get(UserServlet.QP_NUMDAYS);
-    }
-
-    public String getPstat() {
-        return params.get(UserServlet.QP_PSTAT);
-    }
-
-    public String getRefresh() {
-        return params.get(UserServlet.QP_REFRESH);
-    }
-
-    public String getSkin() {
-        return params.get(UserServlet.QP_SKIN);
-    }
-
-    public String getSq() {
-        return params.get(UserServlet.QP_SQ);
-    }
-
-    public String getTz() {
-        return params.get(UserServlet.QP_TZ);
-    }
-
-    public String getUseInstance() {
-        return params.get(UserServlet.QP_USE_INSTANCE);
-    }
-
-    public String getXim() {
-        return params.get(UserServlet.QP_XIM);
     }
 
     /** Returns <tt>true</tt> if {@link UserServlet#QP_BODY} is not

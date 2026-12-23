@@ -18,12 +18,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.FileChannel;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -297,34 +295,6 @@ public class FileUtil {
         }
     }
 
-    /**
-     * Returns a <tt>List</tt> that contains the given directory
-     * and all of its subdirectories.  Directories are returned in depth-first
-     * order.
-     *
-     * @return the list of files, or an empty <tt>List</tt> if <tt>dir</tt>
-     * is empty, does not exist, or is not a directory.
-     */
-    public static List<File> listDirsRecursively(File dir) {
-        List<File> dirs = new ArrayList<>();
-        if (dir.exists()) {
-            addDirsRecursively(dir, dirs);
-        }
-        return dirs;
-    }
-
-    private static void addDirsRecursively(File dir, List<File> dirs) {
-        File[] myFiles = dir.listFiles();
-        if (myFiles != null) {
-            for (File file : myFiles) {
-                if (file.isDirectory()) {
-                    addDirsRecursively(file, dirs);
-                }
-            }
-        }
-        dirs.add(dir);
-    }
-
     public static void ensureDirExists(File dir) throws IOException {
         if (!mkdirs(dir))
             throw new IOException("Unable to create directory " + dir.getPath());
@@ -335,26 +305,9 @@ public class FileUtil {
         ensureDirExists(d);
     }
 
-    public static String getTodayDir() {
-        DateFormat fmt = new SimpleDateFormat("yyyy.MM.dd");
-        return fmt.format(new Date());
-    }
-
-    private static class MTimeComparator implements Comparator<File> {
-        private boolean mReverse;
-
-        private MTimeComparator(boolean reverse) {
-            mReverse = reverse;
-        }
-        public int compare(File f1, File f2) {
-            long diff = mReverse ? f2.lastModified() - f1.lastModified() : f1.lastModified() - f2.lastModified();
-            if (diff < 0)
-                return -1;
-            else if (diff == 0)
-                return 0;
-            else
-                return 1;
-        }
+    private static Comparator<File> byModifiedTime(boolean reverse) {
+        Comparator<File> comparator = Comparator.comparingLong(File::lastModified);
+        return reverse ? comparator.reversed() : comparator;
     }
 
     public static void sortFilesByModifiedTime(File[] files) {
@@ -362,8 +315,7 @@ public class FileUtil {
     }
 
     public static void sortFilesByModifiedTime(File[] files, boolean reverse) {
-        MTimeComparator comp = new MTimeComparator(reverse);
-        Arrays.sort(files, comp);
+        Arrays.sort(files, byModifiedTime(reverse));
     }
 
     public static void sortFilesByModifiedTime(List<File> files) {
@@ -371,24 +323,12 @@ public class FileUtil {
     }
 
     public static void sortFilesByModifiedTime(List<File> files, boolean reverse) {
-        MTimeComparator comp = new MTimeComparator(reverse);
-        files.sort(comp);
+        files.sort(byModifiedTime(reverse));
     }
 
     public static void delete(File file) throws IOException {
         if (file.delete() || !file.exists())
             return;
-        if (SystemUtil.ON_WINDOWS) {
-            //HACK: work around JVM bug
-            for (int i = 0; i < 2; ++i) {
-                System.gc();
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException x) {}
-                if (file.delete() || !file.exists())
-                    return;
-            }
-        }
         throw new IOException("file deletion failed: " + file.getPath());
     }
 
@@ -438,24 +378,12 @@ public class FileUtil {
         if (path.exists()) {
             return true;
         }
-        // mkdir() may return false if another thread creates the directory
-        // after the above exists() check but before the mkdir() call.
-        // As far as this thread is concerned it's a successful mkdirs().
-        if (path.mkdir() || path.exists()) {
-            return true;
-        }
-        File canonFile = null;
         try {
-            canonFile = path.getCanonicalFile();
+            Files.createDirectories(path.toPath());
+            return true;
         } catch (IOException e) {
             return false;
         }
-        String parent = canonFile.getParent();
-        if (parent != null) {
-            File pf = new File(parent);
-            return mkdirs(pf) && (canonFile.mkdir() || canonFile.exists());
-        } else
-            return false;
     }
 
     /**
@@ -505,34 +433,10 @@ public class FileUtil {
         }
         return filename.substring(lastDot + 1);
     }
-    
-    /**
-     * Returns the total size of all files within a folder hierarchy.
-     */
-    public static long getTotalFileSizesRecursively(File dir) throws IOException {
-        List<File> files = listFilesRecursively(dir);
-        long bytes = 0;
-        for (File file: files) {
-            bytes += file.length();
-        }
-        return bytes;
-    }
 
     public static void rename(File src, File dst) throws IOException {
         if (src.renameTo(dst))
             return;
-        if (SystemUtil.ON_WINDOWS) {
-            //HACK: according to http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6213298 there's a jvm bug on windows
-            //HACK: this is the recommended hack
-            for (int i = 0; i < 2; ++i) {
-                System.gc();
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException x) {}
-                if (src.renameTo(dst))
-                    return;
-            }
-        }
         if (!src.exists())
             throw new IOException("renaming source file " + src.getPath() + " doesn't exist");
         if (dst.exists())
@@ -540,16 +444,4 @@ public class FileUtil {
         throw new IOException("file renaming failed: src=\"" + src.getPath() + "\" dst=\"" + dst.getPath() + "\"");
     }
 
-    /**
-     * Returns true if the IOException's message is a string that indicates out-of-disk error.
-     * The localconfig-configurable error strings are "No space left on device" (Linux, Mac) and
-     * "There is not enough space on the disk" (Windows).
-     * @param ioe
-     * @return
-     */
-    public static boolean isOutOfDiskError(IOException ioe) {
-        String msg = ioe.getMessage();
-        return msg != null &&
-               (msg.equalsIgnoreCase(LC.out_of_disk_error_unix.value()) || msg.equalsIgnoreCase(LC.out_of_disk_error_windows.value()));
-    }
 }

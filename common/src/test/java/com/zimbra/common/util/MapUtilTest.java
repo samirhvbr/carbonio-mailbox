@@ -6,15 +6,17 @@
 package com.zimbra.common.util;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 import com.google.common.cache.LoadingCache;
+import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.Multimap;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
 
@@ -44,25 +46,41 @@ public class MapUtilTest {
   }
 
   @Test
-  void newValueSetMap() throws ExecutionException {
-    LoadingCache<Integer, Set<String>> map = MapUtil.newValueSetMap();
-    Set<String> set1 = new HashSet<String>();
-    set1.add("a");
-    set1.add("b");
-    Set<String> set2 = new HashSet<String>();
-    set2.add("c");
-    map.put(1, set1);
-    map.put(2, set2);
+  void newValueListMapCreatesEmptyListForUnknownKey() throws ExecutionException {
+    LoadingCache<String, List<String>> map = MapUtil.newValueListMap();
+    map.get("missing").add("value");
+    assertEquals(List.of("value"), map.get("missing"));
+  }
 
-    assertEquals(2, map.size());
+  @Test
+  void multimapToMapOfLists() {
+    Multimap<String, Integer> multimap = ArrayListMultimap.create();
+    multimap.put("a", 1);
+    multimap.put("a", 2);
+    multimap.put("b", 3);
 
-    Set<String> set = map.get(1);
-    assertEquals(2, set.size());
-    assertTrue(set.contains("a"));
-    assertTrue(set.contains("b"));
+    Map<String, List<Integer>> map = MapUtil.multimapToMapOfLists(multimap);
 
-    set = map.get(2);
-    assertEquals(1, set.size());
-    assertTrue(set.contains("c"));
+    assertEquals(Map.of("a", List.of(1, 2), "b", List.of(3)), map);
+  }
+
+  @Test
+  void newLruMapEvictsLeastRecentlyUsed() {
+    LruMap<String, Integer> map = MapUtil.newLruMap(2);
+    map.put("a", 1);
+    map.put("b", 2);
+    map.get("a");
+    map.put("c", 3);
+
+    assertEquals(2, map.getMaxSize());
+    assertEquals(Map.of("a", 1, "c", 3), map);
+  }
+
+  @Test
+  void newTimeoutMapStoresValues() {
+    TimeoutMap<String, Integer> map = MapUtil.newTimeoutMap(60_000);
+    map.put("a", 1);
+    assertEquals(1, map.get("a"));
+    assertFalse(map.isEmpty());
   }
 }

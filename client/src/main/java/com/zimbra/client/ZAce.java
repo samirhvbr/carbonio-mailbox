@@ -5,12 +5,12 @@
 
 package com.zimbra.client;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.zimbra.common.service.ServiceException;
 import com.zimbra.common.soap.Element;
 import com.zimbra.common.soap.MailConstants;
 import com.zimbra.common.zclient.ZClientException;
-
-import org.json.JSONException;
 
 import java.util.Arrays;
 
@@ -24,10 +24,6 @@ public class ZAce implements ToZJSONObject {
     private String mSecret; // password for guest grantee, accesskey for key grantee
 
     /** Stolen shamelessly from ACL.java. */
-    /** The pseudo-GUID signifying "all authenticated users". */
-    public static final String GUID_AUTHUSER = "00000000-0000-0000-0000-000000000000";
-    /** The pseudo-GUID signifying "all authenticated and unauthenticated users". */
-    public static final String GUID_PUBLIC   = "99999999-9999-9999-9999-999999999999";
 
     public enum GranteeType {
         /**
@@ -146,29 +142,14 @@ public class ZAce implements ToZJSONObject {
     public void setGranteeId(String granteeId) {
         mGranteeId = granteeId;
     }
-    
-    public String getPassword() {
-        return mSecret;
-    }
-    
-    public String getAccessKey() {
-        return mSecret;
-    }
 
-    /**
-     * Is this grant a public grant?
-     *
-     */
-    public boolean isPublic() {
-        return this.getGranteeType().equals(ZAce.GranteeType.pub);
-    }
-
-    public ZJSONObject toZJSONObject() throws JSONException {
-        ZJSONObject jo = new ZJSONObject();
+	@Override
+    public ObjectNode toObjectNode() {
+        ObjectNode jo = JsonNodeFactory.instance.objectNode();
         jo.put("type", mGranteeType.name());
-        jo.put("name", mGranteeName);
-        jo.put("id", mGranteeId);
-        jo.put("right", mRight);
+        if (mGranteeName != null) jo.put("name", mGranteeName);
+        if (mGranteeId != null) jo.put("id", mGranteeId);
+        if (mRight != null) jo.put("right", mRight);
         jo.put("deny", mDeny);
         return jo;
     }
@@ -178,7 +159,7 @@ public class ZAce implements ToZJSONObject {
     }
 
     public String dump() {
-        return ZJSONObject.toString(this);
+        return ToZJSONObject.toString(this);
     }
 
     public String getGranteeTypeDisplay() {

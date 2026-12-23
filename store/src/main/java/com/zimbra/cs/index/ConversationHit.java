@@ -15,6 +15,7 @@ import com.zimbra.common.service.ServiceException;
 import com.zimbra.cs.mailbox.Conversation;
 import com.zimbra.cs.mailbox.Mailbox;
 import com.zimbra.cs.mailbox.MailItem;
+import com.zimbra.cs.mailbox.MailboxMail;
 
 /**
  * Indirect {@link Conversation} result. Efficient Read-access to a {@link Conversation} object returned from a query.
@@ -49,17 +50,7 @@ public final class ConversationHit extends ZimbraHit {
         return messageHits.values();
     }
 
-    public int getNumMessageHits() {
-        return getMessageHits().size();
-    }
 
-    public int getNumMessages() throws ServiceException {
-        return getConversation().getMessageCount();
-    }
-
-    public MessageHit getMessageHit(Long mailboxBlobId) {
-        return messageHits.get(mailboxBlobId);
-    }
 
     public MessageHit getFirstMessageHit() {
         Iterator<MessageHit> iter = getMessageHits().iterator();
@@ -113,7 +104,7 @@ public final class ConversationHit extends ZimbraHit {
      */
     public Conversation getConversation() throws ServiceException {
         if (conversation == null) {
-            conversation = getMailbox().getConversationById(null, conversationId);
+            conversation = new MailboxMail(getMailbox()).getConversationById(null, conversationId);
         }
         return conversation;
     }

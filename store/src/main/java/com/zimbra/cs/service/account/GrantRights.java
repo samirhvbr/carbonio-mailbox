@@ -28,6 +28,7 @@ import com.zimbra.cs.account.accesscontrol.Right;
 import com.zimbra.cs.account.accesscontrol.RightManager;
 import com.zimbra.cs.account.accesscontrol.RightModifier;
 import com.zimbra.cs.account.accesscontrol.ZimbraACE;
+import com.zimbra.cs.account.accesscontrol.generated.RightConsts;
 import com.zimbra.soap.ZimbraSoapContext;
 
 public class GrantRights extends AccountDocumentHandler {
@@ -49,10 +50,8 @@ public class GrantRights extends AccountDocumentHandler {
 
         List<ZimbraACE> granted = ACLUtil.grantRight(Provisioning.getInstance(), account, aces);
         Element response = zsc.createElement(AccountConstants.GRANT_RIGHTS_RESPONSE);
-        if (aces != null) {
-            for (ZimbraACE ace : granted) {
-                ToXML.encodeACE(response, ace);
-            }
+        for (ZimbraACE ace : granted) {
+            ToXML.encodeACE(response, ace);
         }
 
         return response;
@@ -72,6 +71,7 @@ public class GrantRights extends AccountDocumentHandler {
          * not admin Grant/RevokeRight
          */
         Right right = RightManager.getInstance().getUserRight(eACE.getAttribute(AccountConstants.A_RIGHT));
+        checkManageableByUser(right);
         GranteeType gtype = GranteeType.fromCode(eACE.getAttribute(AccountConstants.A_GRANT_TYPE));
         String zid = eACE.getAttribute(AccountConstants.A_ZIMBRA_ID, null);
         boolean deny = eACE.getAttributeBool(AccountConstants.A_DENY, false);
@@ -129,6 +129,13 @@ public class GrantRights extends AccountDocumentHandler {
             rightModifier = RightModifier.RM_DENY;
         return new ZimbraACE(zid, gtype, right, rightModifier, secret);
 
+    }
+
+    private static void checkManageableByUser(Right right) throws ServiceException {
+        if (RightConsts.RT_loginAs.equals(right.getName())) {
+            throw ServiceException.PERM_DENIED(
+                right.getName() + " can be granted or revoked only through the admin service");
+        }
     }
 
     private static NamedEntry lookupEmailAddress(String name) throws ServiceException {
